@@ -143,10 +143,13 @@ export async function initCleanDatabase() {
   if (custCount === 0) {
     await db.customers.put({
       id: 'c-walkin',
+      code: 'CUST-0000',
       name: 'عميل نقدي',
       phone: '',
       email: '',
       vatNumber: '',
+      address: '',
+      postalCode: '',
       balance: 0,
       updatedAt: nowIso,
     });
@@ -218,10 +221,13 @@ export async function clearAllBusinessData(resetCompany = false) {
 
   await db.customers.put({
     id: 'c-walkin',
+    code: 'CUST-0000',
     name: 'عميل نقدي',
     phone: '',
     email: '',
     vatNumber: '',
+    address: '',
+    postalCode: '',
     balance: 0,
     updatedAt: nowIso,
   });
@@ -252,20 +258,20 @@ export async function loadOptionalDemoData() {
   ]);
 
   await db.products.bulkPut([
-    { id: 'demo-p1', sku: 'PRD-101', barcode: '6281000001012', nameAr: 'منتج تجريبي 1 — جهاز نقطة بيع', nameEn: 'Demo Item 1 — POS Device', category: 'أجهزة', price: 420, cost: 260, stockByBranch: { 'br-main': 18, 'br-2': 8 }, updatedAt: daysAgo(3) },
-    { id: 'demo-p2', sku: 'PRD-102', barcode: '6281000001029', nameAr: 'منتج تجريبي 2 — قارئ باركود', nameEn: 'Demo Item 2 — Barcode Scanner', category: 'أجهزة', price: 245, cost: 140, stockByBranch: { 'br-main': 24, 'br-2': 12 }, updatedAt: daysAgo(2) },
-    { id: 'demo-p3', sku: 'PRD-103', barcode: '6281000001036', nameAr: 'منتج تجريبي 3 — رولات ورق حراري', nameEn: 'Demo Item 3 — Thermal Paper Box', category: 'مستلزمات', price: 135, cost: 80, stockByBranch: { 'br-main': 5, 'br-2': 15 }, updatedAt: daysAgo(1) },
-    { id: 'demo-p4', sku: 'SRV-104', barcode: '6281000001043', nameAr: 'خدمة تجريبية — تركيب وإعداد', nameEn: 'Demo Service — Setup & Training', category: 'خدمات', price: 650, cost: 150, stockByBranch: { 'br-main': 999, 'br-2': 999 }, updatedAt: daysAgo(4) },
+    { id: 'demo-p1', sku: 'PRD-101', barcode: '6281000001012', nameAr: 'منتج تجريبي 1 — جهاز نقطة بيع', nameEn: 'Demo Item 1 — POS Device', category: 'أجهزة', unit: 'جهاز', price: 420, cost: 260, wholesalePrice: 380, taxRate: 15, minStock: 5, location: 'رف A-01', notes: '', stockByBranch: { 'br-main': 18, 'br-2': 8 }, updatedAt: daysAgo(3) },
+    { id: 'demo-p2', sku: 'PRD-102', barcode: '6281000001029', nameAr: 'منتج تجريبي 2 — قارئ باركود', nameEn: 'Demo Item 2 — Barcode Scanner', category: 'أجهزة', unit: 'حبة', price: 245, cost: 140, wholesalePrice: 215, taxRate: 15, minStock: 5, location: 'رف A-02', notes: '', stockByBranch: { 'br-main': 24, 'br-2': 12 }, updatedAt: daysAgo(2) },
+    { id: 'demo-p3', sku: 'PRD-103', barcode: '6281000001036', nameAr: 'منتج تجريبي 3 — رولات ورق حراري', nameEn: 'Demo Item 3 — Thermal Paper Box', category: 'مستلزمات', unit: 'كرتون', price: 135, cost: 80, wholesalePrice: 115, taxRate: 15, minStock: 10, location: 'رف B-04', notes: '', stockByBranch: { 'br-main': 5, 'br-2': 15 }, updatedAt: daysAgo(1) },
+    { id: 'demo-p4', sku: 'SRV-104', barcode: '6281000001043', nameAr: 'خدمة تجريبية — تركيب وإعداد', nameEn: 'Demo Service — Setup & Training', category: 'خدمات', unit: 'خدمة', price: 650, cost: 150, wholesalePrice: 550, taxRate: 15, minStock: 0, location: '', notes: '', stockByBranch: { 'br-main': 999, 'br-2': 999 }, updatedAt: daysAgo(4) },
   ]);
 
   await db.customers.bulkPut([
-    { id: 'c-walkin', name: 'عميل نقدي', phone: '', email: '', vatNumber: '', balance: 0, updatedAt: daysAgo(10) },
-    { id: 'demo-c1', name: 'عميل تجريبي — مؤسسة النور', phone: '+966501112233', email: 'client1@example.com', vatNumber: '310000000100003', balance: 1150, updatedAt: daysAgo(2) },
-    { id: 'demo-c2', name: 'عميل تجريبي — متجر الأفق', phone: '+966554443322', email: 'client2@example.com', vatNumber: '310000000200003', balance: 0, updatedAt: daysAgo(1) },
+    { id: 'c-walkin', code: 'CUST-0000', name: 'عميل نقدي', phone: '', email: '', vatNumber: '', address: '', postalCode: '', balance: 0, updatedAt: daysAgo(10) },
+    { id: 'demo-c1', code: 'CUST-0001', name: 'عميل تجريبي — مؤسسة النور', phone: '+966501112233', email: 'client1@example.com', vatNumber: '310000000100003', address: 'الرياض، حي العليا، طريق الملك فهد', postalCode: '12214', balance: 1150, updatedAt: daysAgo(2) },
+    { id: 'demo-c2', code: 'CUST-0002', name: 'عميل تجريبي — متجر الأفق', phone: '+966554443322', email: 'client2@example.com', vatNumber: '310000000200003', address: 'جدة، حي الروضة، شارع الأمير سلطان', postalCode: '23435', balance: 0, updatedAt: daysAgo(1) },
   ]);
 
   await db.suppliers.bulkPut([
-    { id: 'demo-s1', name: 'مورد تجريبي — التوريدات السريعة', phone: '+966110000000', email: 'vendor@example.com', vatNumber: '300000000100003', balance: 0, updatedAt: daysAgo(5) },
+    { id: 'demo-s1', code: 'SUP-0001', name: 'مورد تجريبي — التوريدات السريعة', phone: '+966110000000', email: 'vendor@example.com', vatNumber: '300000000100003', address: 'الدمام، المنطقة الصناعية', postalCode: '32211', balance: 0, updatedAt: daysAgo(5) },
   ]);
 
   await db.invoices.bulkPut([

@@ -28,6 +28,7 @@ export default function POSTerminal() {
     customers,
     company,
     activeBranchId,
+    getNextPartyCode,
     createInvoice,
     saveParty,
     navigateTo,
@@ -158,14 +159,31 @@ export default function POSTerminal() {
       const finalName = customerName.trim() || selectedCust?.name || (lang === 'ar' ? 'عميل نقدي' : 'Walk-in');
       const finalPhone = customerPhone.trim() || selectedCust?.phone || '';
 
-      // Auto-register customer in CRM if cashier entered a new name & phone on the fly
+      // Auto-register customer in CRM if cashier entered a new name on the fly (especially for Credit / آجل sales!)
       let finalCustId = selectedCust?.id || 'c-walkin';
+      let finalCustCode = selectedCust?.code || 'CUST-0000';
       if (customerName.trim() && finalCustId === 'c-walkin') {
-        const existingByPhone = finalPhone ? customers.find((c) => c.phone === finalPhone) : null;
-        if (existingByPhone) {
-          finalCustId = existingByPhone.id;
-        } else if (finalPhone) {
-          await saveParty('customer', { name: finalName, phone: finalPhone, email: '', vatNumber: '', balance: 0 });
+        const existingMatch =
+          (finalPhone && customers.find((c) => c.id !== 'c-walkin' && c.phone === finalPhone)) ||
+          customers.find((c) => c.id !== 'c-walkin' && c.name.trim().toLowerCase() === finalName.toLowerCase());
+        if (existingMatch) {
+          finalCustId = existingMatch.id;
+          finalCustCode = existingMatch.code || finalCustCode;
+        } else {
+          const savedCust = await saveParty('customer', {
+            code: getNextPartyCode('customer'),
+            name: finalName,
+            phone: finalPhone,
+            email: '',
+            vatNumber: '',
+            address: '',
+            postalCode: '',
+            balance: 0,
+          });
+          if (savedCust) {
+            finalCustId = savedCust.id;
+            finalCustCode = savedCust.code;
+          }
         }
       }
 
@@ -173,10 +191,14 @@ export default function POSTerminal() {
         type: selectedCust?.vatNumber ? 'tax_invoice' : 'simplified_invoice',
         branchId: activeBranchId,
         customerId: finalCustId,
+        customerCode: finalCustCode,
         customerName: finalName,
         customerPhone: finalPhone,
         customerVat: selectedCust?.vatNumber || '',
+        customerAddress: selectedCust?.address || '',
+        customerPostalCode: selectedCust?.postalCode || '',
         paymentMethod,
+        paidAmount: paymentMethod === 'credit' ? 0 : grandTotal,
         currency: company.defaultCurrency || 'SAR',
         vatRate,
         discountTotal: Number(invoiceDiscount || 0),
@@ -191,7 +213,7 @@ export default function POSTerminal() {
       showToast(`${lang === 'ar' ? 'تم إصدار الإيصال الضريبي:' : 'Issued POS Receipt:'} ${inv.number}`);
       if (goPrint) openInPrintStudio(inv.id);
     },
-    [cart, customers, selectedCustomerId, customerName, customerPhone, saveParty, createInvoice, activeBranchId, paymentMethod, company.defaultCurrency, vatRate, invoiceDiscount, lang, showToast, openInPrintStudio]
+    [cart, customers, selectedCustomerId, customerName, customerPhone, getNextPartyCode, saveParty, createInvoice, activeBranchId, paymentMethod, grandTotal, company.defaultCurrency, vatRate, invoiceDiscount, lang, showToast, openInPrintStudio]
   );
 
   // Desktop Keyboard Shortcuts (F2 Search/Barcode, F4 Checkout, F8 Clear)

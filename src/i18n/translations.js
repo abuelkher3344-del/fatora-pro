@@ -16,7 +16,8 @@ export const PAYMENT_METHODS = {
 
 export const INVOICE_STATUS = {
   paid: { ar: 'مدفوعة', en: 'Paid', badge: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300' },
-  partial: { ar: 'مدفوعة جزئياً', en: 'Partial', badge: 'bg-sky-100 text-sky-700 dark:bg-sky-950/70 dark:text-sky-300' },
+  partial: { ar: 'مدفوعة جزئياً', en: 'Partially Paid', badge: 'bg-sky-100 text-sky-700 dark:bg-sky-950/70 dark:text-sky-300' },
+  credit: { ar: 'آجلة (ذمم)', en: 'On Credit', badge: 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300' },
   overdue: { ar: 'متأخرة السداد', en: 'Overdue', badge: 'bg-rose-100 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300' },
   draft: { ar: 'مسودة / عرض', en: 'Draft / Quote', badge: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300' },
   partially_returned: { ar: 'مرتجع جزئياً', en: 'Partially Returned', badge: 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300' },

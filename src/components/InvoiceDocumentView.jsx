@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { ShieldCheck, Phone, MapPin, Building2 } from 'lucide-react';
+import { ShieldCheck, Phone, MapPin, Building2, Hash } from 'lucide-react';
 import { generateZatcaTLVBase64, decodeZatcaTLV, generateQRCodeDataUrl } from '../utils/zatcaQr';
-import { DOC_TYPES, PAYMENT_METHODS } from '../i18n/translations';
+import { DOC_TYPES, PAYMENT_METHODS, INVOICE_STATUS } from '../i18n/translations';
 import { formatMoney } from '../utils/exportUtils';
 
 export default function InvoiceDocumentView({
@@ -48,6 +48,11 @@ export default function InvoiceDocumentView({
   const fontSize = Number(printerSettings?.fontSize || (isThermal ? 12 : 13));
   const docMeta = DOC_TYPES[invoice.type] || DOC_TYPES.tax_invoice;
   const payMeta = PAYMENT_METHODS[invoice.paymentMethod] || PAYMENT_METHODS.cash;
+  const statusMeta = INVOICE_STATUS[invoice.status] || INVOICE_STATUS.paid;
+  const paidAmt = Number(invoice.paidAmount ?? invoice.total ?? 0);
+  const dueAmt = Math.max(0, Number((Number(invoice.total || 0) - paidAmt).toFixed(2)));
+  const showPaymentStatusBreakdown =
+    !isCreditNote && (invoice.status === 'credit' || invoice.status === 'partial' || invoice.status === 'overdue' || dueAmt > 0.01);
 
   const footerText =
     lang === 'ar'
@@ -159,9 +164,26 @@ export default function InvoiceDocumentView({
               <p className="text-[0.8em] text-slate-600 mt-0.5">
                 {new Date(invoice.date).toLocaleString(lang === 'ar' ? 'ar-SA' : 'en-GB')}
               </p>
-              <span className="inline-block mt-1.5 px-2.5 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-[0.76em] font-extrabold">
-                {lang === 'ar' ? 'الدفع:' : 'Payment:'} {payMeta[lang]}
-              </span>
+              <div className={`flex flex-wrap items-center gap-1.5 mt-1.5 ${isThermal ? 'justify-center' : 'justify-end'}`}>
+                <span className="inline-block px-2.5 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-[0.76em] font-extrabold">
+                  {lang === 'ar' ? 'الدفع:' : 'Pay:'} {payMeta[lang]}
+                </span>
+                {!isCreditNote && (
+                  <span
+                    className={`inline-block px-2.5 py-0.5 rounded-lg text-[0.74em] font-black ${
+                      invoice.status === 'paid'
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : invoice.status === 'partial'
+                        ? 'bg-sky-100 text-sky-800'
+                        : invoice.status === 'credit' || invoice.status === 'overdue'
+                        ? 'bg-amber-100 text-amber-900'
+                        : 'bg-slate-100 text-slate-700'
+                    }`}
+                  >
+                    {statusMeta[lang]}
+                  </span>
+                )}
+              </div>
             </div>
           </div>
 
@@ -199,8 +221,16 @@ export default function InvoiceDocumentView({
             } text-[0.88em]`}
           >
             <div className="space-y-1">
-              <div className="text-[0.78em] font-extrabold uppercase tracking-wide text-teal-700">
-                {lang === 'ar' ? 'بيانات العميل / Bill To' : 'Customer Details / Bill To'}
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[0.78em] font-extrabold uppercase tracking-wide text-teal-700">
+                  {lang === 'ar' ? 'بيانات العميل / Bill To' : 'Customer Details / Bill To'}
+                </span>
+                {invoice.customerCode && invoice.customerCode !== 'CUST-0000' && (
+                  <span dir="ltr" className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-md bg-teal-50 border border-teal-200 text-[0.76em] font-mono font-black text-teal-800">
+                    <Hash className="w-2.5 h-2.5" />
+                    {invoice.customerCode}
+                  </span>
+                )}
               </div>
               <div className="font-black text-[1.05em] text-slate-900 leading-snug">
                 {invoice.customerName || (lang === 'ar' ? 'عميل نقدي' : 'Walk-in Customer')}
@@ -209,7 +239,7 @@ export default function InvoiceDocumentView({
                 <div className="flex items-center gap-1.5 text-[0.92em] font-bold text-slate-700">
                   <Phone className="w-3.5 h-3.5 text-teal-700 shrink-0" />
                   <span>{lang === 'ar' ? 'الهاتف:' : 'Phone:'}</span>
-                  <span dir="ltr" className="font-mono font-black text-slate-900">
+                  <span dir="ltr" className="font-mono font-black text-slate-900 whitespace-nowrap">
                     {invoice.customerPhone}
                   </span>
                 </div>
@@ -220,6 +250,24 @@ export default function InvoiceDocumentView({
                   <span dir="ltr" className="font-mono font-bold text-slate-800">
                     {invoice.customerVat}
                   </span>
+                </div>
+              )}
+              {(invoice.customerAddress || invoice.customerPostalCode) && (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[0.84em] text-slate-700 pt-0.5">
+                  {invoice.customerAddress && (
+                    <span className="inline-flex items-center gap-1 font-semibold">
+                      <MapPin className="w-3.5 h-3.5 text-teal-700 shrink-0" />
+                      <span>{invoice.customerAddress}</span>
+                    </span>
+                  )}
+                  {invoice.customerPostalCode && (
+                    <span className="font-bold text-slate-600">
+                      {lang === 'ar' ? 'الرمز البريدي:' : 'Postal Code:'}{' '}
+                      <span dir="ltr" className="font-mono font-black text-slate-900">
+                        {invoice.customerPostalCode}
+                      </span>
+                    </span>
+                  )}
                 </div>
               )}
             </div>
@@ -333,6 +381,18 @@ export default function InvoiceDocumentView({
                   {formatMoney(invoice.total, invoice.currency, lang)}
                 </span>
               </div>
+              {showPaymentStatusBreakdown && (
+                <div className="pt-2 border-t border-dashed border-slate-300 space-y-1 text-[0.86em]">
+                  <div className="flex justify-between text-emerald-700 font-bold">
+                    <span>{lang === 'ar' ? 'المدفوع:' : 'Paid:'}</span>
+                    <span className="font-mono tabular-nums">{formatMoney(paidAmt, invoice.currency, lang)}</span>
+                  </div>
+                  <div className="flex justify-between text-rose-700 font-black">
+                    <span>{lang === 'ar' ? 'المتبقي (ذمم آجلة):' : 'Balance Due (Credit):'}</span>
+                    <span className="font-mono tabular-nums">{formatMoney(dueAmt, invoice.currency, lang)}</span>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* ZATCA Phase 1 TLV QR Code */}

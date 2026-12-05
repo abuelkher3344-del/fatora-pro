@@ -132,14 +132,16 @@ export default function ReportsTaxHub() {
     exportToExcelCSV(
       `FatoraPro-Invoices-Ledger-${new Date().toISOString().slice(0, 10)}.csv`,
       isAr
-        ? ['رقم الفاتورة', 'النوع', 'التاريخ', 'العميل', 'رقم هاتف العميل', 'قبل الضريبة', 'الضريبة', 'الإجمالي', 'الحالة']
-        : ['Number', 'Type', 'Date', 'Customer', 'Customer Phone', 'Subtotal', 'VAT', 'Total', 'Status'],
+        ? ['رقم الفاتورة', 'النوع', 'التاريخ', 'كود العميل', 'العميل', 'رقم هاتف العميل', 'طريقة الدفع', 'قبل الضريبة', 'الضريبة', 'الإجمالي', 'الحالة']
+        : ['Number', 'Type', 'Date', 'Customer Code', 'Customer', 'Customer Phone', 'Payment', 'Subtotal', 'VAT', 'Total', 'Status'],
       invoices.map((i) => [
         i.number,
         i.type,
         new Date(i.date).toLocaleDateString('en-CA'),
+        i.customerCode || '',
         i.customerName,
         i.customerPhone || '',
+        i.paymentMethod || 'cash',
         Number(i.subtotal || 0).toFixed(2),
         Number(i.vatAmount || 0).toFixed(2),
         Number(i.total || 0).toFixed(2),

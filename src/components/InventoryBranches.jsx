@@ -1,7 +1,21 @@
-import React, { useState } from 'react';
-import { Boxes, Building2, ArrowLeftRight, Plus, PackageCheck } from 'lucide-react';
+import React, { useState, useMemo } from 'react';
+import {
+  Boxes,
+  Building2,
+  ArrowLeftRight,
+  Plus,
+  PackageCheck,
+  Pencil,
+  Trash2,
+  X,
+  Search,
+  AlertTriangle,
+  MapPin,
+} from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { formatMoney } from '../utils/exportUtils';
+
+const PRODUCT_UNITS = ['حبة', 'قطعة', 'كرتون', 'علبة', 'كيلو', 'متر', 'لتر', 'جهاز', 'خدمة'];
 
 export default function InventoryBranches() {
   const {
@@ -12,48 +26,140 @@ export default function InventoryBranches() {
     company,
     activeBranchId,
     saveProduct,
+    deleteProduct,
     saveBranch,
     transferStock,
   } = useApp();
 
-  const [tab, setTab] = useState('products'); // products | branches | transfers
-  const [prodForm, setProdForm] = useState({
+  const isAr = lang === 'ar';
+  const currency = company.defaultCurrency || 'SAR';
+  const defaultVat = company.defaultVatRate ?? 15;
+
+  const emptyProdForm = () => ({
+    id: '',
     sku: '',
     barcode: '',
     nameAr: '',
     nameEn: '',
     category: 'منتجات عامة',
+    unit: 'حبة',
     price: '',
     cost: '',
-    initialQty: 20,
+    wholesalePrice: '',
+    taxRate: defaultVat,
+    minStock: 5,
+    location: '',
+    notes: '',
+    initialQty: 10,
+    stockByBranch: null,
   });
+
+  const [tab, setTab] = useState('products'); // products | branches | transfers
+  const [searchQuery, setSearchQuery] = useState('');
+  const [prodForm, setProdForm] = useState(emptyProdForm);
   const [branchForm, setBranchForm] = useState({ nameAr: '', nameEn: '', city: '', address: '', phone: '' });
   const [transferForm, setTransferForm] = useState({
     productId: products[0]?.id || '',
-    fromBranchId: branches[2]?.id || branches[0]?.id || '',
-    toBranchId: branches[0]?.id || '',
+    fromBranchId: branches[0]?.id || '',
+    toBranchId: branches[1]?.id || branches[0]?.id || '',
     qty: 5,
     notes: '',
   });
 
-  const handleAddProduct = async (e) => {
+  const isEditing = Boolean(prodForm.id);
+
+  // Live profit margin preview in form
+  const marginPct = useMemo(() => {
+    const p = Number(prodForm.price || 0);
+    const c = Number(prodForm.cost || 0);
+    if (p <= 0 || c <= 0) return null;
+    return (((p - c) / p) * 100).toFixed(1);
+  }, [prodForm.price, prodForm.cost]);
+
+  const filteredProducts = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return products;
+    return products.filter(
+      (p) =>
+        (p.nameAr || '').toLowerCase().includes(q) ||
+        (p.nameEn || '').toLowerCase().includes(q) ||
+        (p.sku || '').toLowerCase().includes(q) ||
+        (p.barcode || '').toLowerCase().includes(q) ||
+        (p.category || '').toLowerCase().includes(q)
+    );
+  }, [products, searchQuery]);
+
+  // Inventory Summary KPIs
+  const invStats = useMemo(() => {
+    let totalUnits = 0;
+    let totalCostValue = 0;
+    let lowCount = 0;
+    products.forEach((p) => {
+      const activeQty = Number(p.stockByBranch?.[activeBranchId] ?? 0);
+      const minTh = Number(p.minStock ?? 5);
+      if (activeQty <= minTh && activeQty < 900) lowCount += 1;
+      Object.values(p.stockByBranch || {}).forEach((q) => {
+        const n = Number(q || 0);
+        if (n < 900) {
+          totalUnits += n;
+          totalCostValue += n * Number(p.cost || p.price || 0);
+        }
+      });
+    });
+    return { totalUnits, totalCostValue, lowCount };
+  }, [products, activeBranchId]);
+
+  const handleSaveProduct = async (e) => {
     e.preventDefault();
     if (!prodForm.nameAr.trim()) return;
-    const stockByBranch = {};
+    const stockByBranch = { ...(prodForm.stockByBranch || {}) };
     branches.forEach((b) => {
-      stockByBranch[b.id] = b.id === activeBranchId ? Number(prodForm.initialQty || 0) : 0;
+      if (b.id === activeBranchId) {
+        stockByBranch[b.id] = Number(prodForm.initialQty || 0);
+      } else if (stockByBranch[b.id] === undefined) {
+        stockByBranch[b.id] = 0;
+      }
     });
     await saveProduct({
-      sku: prodForm.sku || `SKU-${Math.floor(1000 + Math.random() * 9000)}`,
-      barcode: prodForm.barcode || `6281000${Math.floor(100000 + Math.random() * 899999)}`,
+      id: prodForm.id || undefined,
+      sku: prodForm.sku.trim() || `SKU-${String(products.length + 101).padStart(4, '0')}`,
+      barcode: prodForm.barcode.trim() || `6281000${Math.floor(100000 + Math.random() * 899999)}`,
       nameAr: prodForm.nameAr.trim(),
       nameEn: prodForm.nameEn.trim() || prodForm.nameAr.trim(),
-      category: prodForm.category || 'عام',
+      category: prodForm.category.trim() || 'عام',
+      unit: prodForm.unit || 'حبة',
       price: Number(prodForm.price || 0),
       cost: Number(prodForm.cost || 0),
+      wholesalePrice: prodForm.wholesalePrice !== '' ? Number(prodForm.wholesalePrice) : 0,
+      taxRate: Number(prodForm.taxRate ?? defaultVat),
+      minStock: Number(prodForm.minStock ?? 5),
+      location: prodForm.location.trim(),
+      notes: prodForm.notes.trim(),
       stockByBranch,
     });
-    setProdForm({ sku: '', barcode: '', nameAr: '', nameEn: '', category: 'منتجات عامة', price: '', cost: '', initialQty: 20 });
+    setProdForm(emptyProdForm());
+  };
+
+  const handleEditProduct = (p) => {
+    setProdForm({
+      id: p.id,
+      sku: p.sku || '',
+      barcode: p.barcode || '',
+      nameAr: p.nameAr || '',
+      nameEn: p.nameEn || '',
+      category: p.category || 'منتجات عامة',
+      unit: p.unit || 'حبة',
+      price: String(p.price ?? ''),
+      cost: String(p.cost ?? ''),
+      wholesalePrice: p.wholesalePrice ? String(p.wholesalePrice) : '',
+      taxRate: p.taxRate ?? defaultVat,
+      minStock: p.minStock ?? 5,
+      location: p.location || '',
+      notes: p.notes || '',
+      initialQty: p.stockByBranch?.[activeBranchId] ?? 0,
+      stockByBranch: p.stockByBranch || {},
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleAddBranch = async (e) => {
@@ -77,7 +183,7 @@ export default function InventoryBranches() {
 
   const getBranchName = (id) => {
     const b = branches.find((br) => br.id === id);
-    return b ? (lang === 'ar' ? b.nameAr : b.nameEn || b.nameAr) : id;
+    return b ? (isAr ? b.nameAr : b.nameEn || b.nameAr) : id;
   };
 
   return (
@@ -87,13 +193,40 @@ export default function InventoryBranches() {
           <span className="w-10 h-10 rounded-2xl bg-gradient-to-br from-indigo-600 to-teal-600 text-white flex items-center justify-center shadow-md">
             <Boxes className="w-5 h-5" />
           </span>
-          {lang === 'ar' ? 'المخزون وتعدد الفروع والمستودعات' : 'Multi-Branch & Multi-Warehouse Inventory'}
+          {isAr ? 'المخزون وتعدد الفروع والمستودعات' : 'Multi-Branch & Multi-Warehouse Inventory'}
         </h1>
         <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-          {lang === 'ar'
-            ? 'إدارة الأصناف والباركود، متابعة رصيد كل فرع ومستودع، ونقل البضائع بين الفروع بسجل رسمي.'
-            : 'Track SKU & barcode catalog, monitor stock per branch/warehouse, and transfer inventory seamlessly.'}
+          {isAr
+            ? 'بطاقة صنف متكاملة (SKU، باركود، وحدة القياس، سعر البيع والتكلفة والجملة، حد التنبيه، وموقع التخزين) مع متابعة رصيد كل فرع.'
+            : 'Complete Product Card (SKU, Barcode, Unit, Sale/Cost/Wholesale Price, Reorder Alert, Shelf Location) & Multi-Branch Stock.'}
         </p>
+      </div>
+
+      {/* Inventory KPIs */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div className="enterprise-card rounded-2xl p-4">
+          <p className="text-[11px] font-bold text-slate-500">{isAr ? 'إجمالي الأصناف' : 'Total Products'}</p>
+          <p className="text-xl font-black font-mono text-slate-900 dark:text-white mt-1">{products.length}</p>
+        </div>
+        <div className="enterprise-card rounded-2xl p-4">
+          <p className="text-[11px] font-bold text-slate-500">{isAr ? 'إجمالي الوحدات بالمخزون' : 'Total Stock Units'}</p>
+          <p className="text-xl font-black font-mono text-teal-700 dark:text-teal-400 mt-1">{invStats.totalUnits}</p>
+        </div>
+        <div className="enterprise-card rounded-2xl p-4">
+          <p className="text-[11px] font-bold text-slate-500">{isAr ? 'قيمة المخزون التقديرية' : 'Estimated Stock Value'}</p>
+          <p className="text-xl font-black font-mono text-indigo-700 dark:text-indigo-400 mt-1">
+            {formatMoney(invStats.totalCostValue, currency, lang)}
+          </p>
+        </div>
+        <div className="enterprise-card rounded-2xl p-4">
+          <p className="text-[11px] font-bold text-slate-500 flex items-center gap-1">
+            <AlertTriangle className="w-3.5 h-3.5 text-rose-500" />
+            {isAr ? 'أصناف تحت حد التنبيه' : 'Low Stock Alerts'}
+          </p>
+          <p className={`text-xl font-black font-mono mt-1 ${invStats.lowCount > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
+            {invStats.lowCount}
+          </p>
+        </div>
       </div>
 
       {/* Sub-Tabs */}
@@ -107,127 +240,370 @@ export default function InventoryBranches() {
             key={id}
             onClick={() => setTab(id)}
             className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold transition ${
-              tab === id
-                ? 'bg-teal-600 text-white shadow-md'
-                : 'enterprise-card text-slate-700 dark:text-slate-200'
+              tab === id ? 'bg-teal-600 text-white shadow-md' : 'enterprise-card text-slate-700 dark:text-slate-200'
             }`}
           >
             <Icon className="w-4 h-4" />
-            <span>{lang === 'ar' ? ar : en}</span>
+            <span>{isAr ? ar : en}</span>
           </button>
         ))}
       </div>
 
-      {/* TAB 1: PRODUCTS */}
+      {/* TAB 1: FULL ENTERPRISE PRODUCT CARD + CATALOG TABLE */}
       {tab === 'products' && (
         <div className="space-y-5">
-          <form onSubmit={handleAddProduct} className="enterprise-card rounded-3xl p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            <input
-              required
-              placeholder={lang === 'ar' ? 'اسم المنتج بالعربية *' : 'Product Name (AR) *'}
-              value={prodForm.nameAr}
-              onChange={(e) => setProdForm({ ...prodForm, nameAr: e.target.value })}
-              className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold"
-            />
-            <input
-              placeholder={lang === 'ar' ? 'الاسم بالإنجليزية' : 'Product Name (EN)'}
-              value={prodForm.nameEn}
-              onChange={(e) => setProdForm({ ...prodForm, nameEn: e.target.value })}
-              className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs"
-            />
-            <input
-              placeholder={lang === 'ar' ? 'الباركود (تلقائي إن تُرك فارغاً)' : 'Barcode (Auto if blank)'}
-              value={prodForm.barcode}
-              onChange={(e) => setProdForm({ ...prodForm, barcode: e.target.value })}
-              className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono"
-            />
-            <input
-              placeholder={lang === 'ar' ? 'التصنيف' : 'Category'}
-              value={prodForm.category}
-              onChange={(e) => setProdForm({ ...prodForm, category: e.target.value })}
-              className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs"
-            />
-            <input
-              required
-              type="number"
-              step="0.01"
-              placeholder={lang === 'ar' ? 'سعر البيع *' : 'Sale Price *'}
-              value={prodForm.price}
-              onChange={(e) => setProdForm({ ...prodForm, price: e.target.value })}
-              className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold"
-            />
-            <input
-              type="number"
-              step="0.01"
-              placeholder={lang === 'ar' ? 'التكلفة' : 'Cost'}
-              value={prodForm.cost}
-              onChange={(e) => setProdForm({ ...prodForm, cost: e.target.value })}
-              className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs"
-            />
-            <input
-              type="number"
-              placeholder={lang === 'ar' ? 'الرصيد الافتتاحي بالفرع' : 'Initial Stock'}
-              value={prodForm.initialQty}
-              onChange={(e) => setProdForm({ ...prodForm, initialQty: e.target.value })}
-              className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold"
-            />
-            <button
-              type="submit"
-              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-extrabold text-xs"
-            >
-              <Plus className="w-4 h-4" />
-              <span>{lang === 'ar' ? 'إضافة منتج' : 'Add Product'}</span>
-            </button>
+          <form onSubmit={handleSaveProduct} className="enterprise-card rounded-3xl p-5 sm:p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+              <div className="flex items-center gap-2">
+                {isEditing ? <Pencil className="w-4 h-4 text-amber-500" /> : <Plus className="w-4 h-4 text-teal-600" />}
+                <h2 className="text-sm sm:text-base font-black text-slate-900 dark:text-white">
+                  {isEditing
+                    ? isAr
+                      ? `تعديل بطاقة الصنف (${prodForm.sku || prodForm.nameAr})`
+                      : `Edit Product Card (${prodForm.sku})`
+                    : isAr
+                    ? 'بطاقة صنف جديدة — الحقول الاحترافية الكاملة'
+                    : 'New Enterprise Product Card'}
+                </h2>
+                {marginPct !== null && (
+                  <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 text-[11px] font-black">
+                    {isAr ? `هامش الربح: ${marginPct}%` : `Margin: ${marginPct}%`}
+                  </span>
+                )}
+              </div>
+              {isEditing && (
+                <button
+                  type="button"
+                  onClick={() => setProdForm(emptyProdForm())}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold text-slate-600 dark:text-slate-300"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>{isAr ? 'إلغاء التعديل' : 'Cancel Edit'}</span>
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+              <div>
+                <label className="block text-[11px] font-extrabold text-slate-500 mb-1">
+                  {isAr ? 'اسم الصنف / المنتج (عربي) *' : 'Product Name (AR) *'}
+                </label>
+                <input
+                  required
+                  placeholder={isAr ? 'مثال: طابعة فواتير حرارية 80mm' : 'Product Name (AR)'}
+                  value={prodForm.nameAr}
+                  onChange={(e) => setProdForm({ ...prodForm, nameAr: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-bold"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-extrabold text-slate-500 mb-1">
+                  {isAr ? 'اسم الصنف (إنجليزي)' : 'Product Name (EN)'}
+                </label>
+                <input
+                  dir="ltr"
+                  placeholder="e.g. Thermal Printer 80mm"
+                  value={prodForm.nameEn}
+                  onChange={(e) => setProdForm({ ...prodForm, nameEn: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-extrabold text-slate-500 mb-1">
+                  {isAr ? 'كود الصنف (SKU — تلقائي إن تُرك فارغاً)' : 'Item Code / SKU'}
+                </label>
+                <input
+                  dir="ltr"
+                  placeholder="SKU-0101"
+                  value={prodForm.sku}
+                  onChange={(e) => setProdForm({ ...prodForm, sku: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-mono font-bold"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-extrabold text-slate-500 mb-1">
+                  {isAr ? 'الباركود (Barcode — تلقائي إن تُرك فارغاً)' : 'Barcode (Auto if blank)'}
+                </label>
+                <input
+                  dir="ltr"
+                  placeholder="6281000..."
+                  value={prodForm.barcode}
+                  onChange={(e) => setProdForm({ ...prodForm, barcode: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-extrabold text-slate-500 mb-1">
+                  {isAr ? 'التصنيف / القسم' : 'Category'}
+                </label>
+                <input
+                  placeholder={isAr ? 'أجهزة، مستلزمات، خدمات...' : 'Category'}
+                  value={prodForm.category}
+                  onChange={(e) => setProdForm({ ...prodForm, category: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-bold"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-extrabold text-slate-500 mb-1">
+                  {isAr ? 'وحدة القياس' : 'Unit of Measure'}
+                </label>
+                <select
+                  value={prodForm.unit}
+                  onChange={(e) => setProdForm({ ...prodForm, unit: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-bold"
+                >
+                  {PRODUCT_UNITS.map((u) => (
+                    <option key={u} value={u}>
+                      {u}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-extrabold text-slate-500 mb-1">
+                  {isAr ? 'سعر البيع (قطاعي) *' : 'Sale Price *'}
+                </label>
+                <input
+                  required
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  placeholder="0.00"
+                  value={prodForm.price}
+                  onChange={(e) => setProdForm({ ...prodForm, price: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-mono font-black text-teal-700 dark:text-teal-400"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-extrabold text-slate-500 mb-1">
+                  {isAr ? 'سعر التكلفة / الشراء' : 'Cost Price'}
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  placeholder="0.00"
+                  value={prodForm.cost}
+                  onChange={(e) => setProdForm({ ...prodForm, cost: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-mono font-bold"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-extrabold text-slate-500 mb-1">
+                  {isAr ? 'سعر الجملة (اختياري)' : 'Wholesale Price (Optional)'}
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  placeholder="0.00"
+                  value={prodForm.wholesalePrice}
+                  onChange={(e) => setProdForm({ ...prodForm, wholesalePrice: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-extrabold text-slate-500 mb-1">
+                  {isAr ? `الرصيد في (${getBranchName(activeBranchId)})` : `Stock in Active Branch`}
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={prodForm.initialQty}
+                  onChange={(e) => setProdForm({ ...prodForm, initialQty: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-mono font-black"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-extrabold text-slate-500 mb-1">
+                  {isAr ? 'حد التنبيه لإعادة الطلب (Min Stock)' : 'Min Stock Alert Level'}
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={prodForm.minStock}
+                  onChange={(e) => setProdForm({ ...prodForm, minStock: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-mono font-bold"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-extrabold text-slate-500 mb-1">
+                  {isAr ? 'نسبة الضريبة (%) / موقع الرف' : 'VAT % & Shelf Location'}
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="number"
+                    min={0}
+                    max={50}
+                    step="0.5"
+                    value={prodForm.taxRate}
+                    onChange={(e) => setProdForm({ ...prodForm, taxRate: e.target.value })}
+                    title={isAr ? 'نسبة الضريبة %' : 'VAT %'}
+                    className="w-full px-2.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono font-bold text-center"
+                  />
+                  <input
+                    placeholder={isAr ? 'رف A-01' : 'Shelf'}
+                    value={prodForm.location}
+                    onChange={(e) => setProdForm({ ...prodForm, location: e.target.value })}
+                    className="w-full px-2.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-1">
+              <input
+                placeholder={isAr ? 'وصف إضافي أو ملاحظات الصنف (اختياري)...' : 'Product notes / description (optional)...'}
+                value={prodForm.notes}
+                onChange={(e) => setProdForm({ ...prodForm, notes: e.target.value })}
+                className="flex-1 px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm"
+              />
+              <button
+                type="submit"
+                className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-2xl bg-gradient-to-r from-teal-600 to-emerald-600 hover:brightness-105 text-white font-black text-xs sm:text-sm shadow-md shrink-0"
+              >
+                <Plus className="w-4 h-4" />
+                <span>{isEditing ? (isAr ? 'حفظ تعديلات الصنف' : 'Save Product Changes') : isAr ? 'حفظ وإضافة الصنف للمخزون' : 'Save & Add Product'}</span>
+              </button>
+            </div>
           </form>
 
-          <div className="enterprise-card rounded-3xl p-4 sm:p-5 overflow-x-auto">
-            <table className="w-full text-start text-xs sm:text-sm">
-              <thead>
-                <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
-                  <th className="py-2.5 px-2 text-start">SKU / Barcode</th>
-                  <th className="py-2.5 px-2 text-start">{lang === 'ar' ? 'المنتج' : 'Product'}</th>
-                  <th className="py-2.5 px-2 text-end">{lang === 'ar' ? 'السعر' : 'Price'}</th>
-                  {branches.map((b) => (
-                    <th key={b.id} className="py-2.5 px-2 text-center text-[11px]">
-                      {lang === 'ar' ? b.nameAr.split('—')[0] : b.nameEn?.split('—')[0] || b.nameAr}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {products.map((p) => (
-                  <tr key={p.id}>
-                    <td dir="ltr" className="py-3 px-2 font-mono text-[11px] text-slate-500">
-                      <div className="font-bold text-slate-700 dark:text-slate-300">{p.sku}</div>
-                      <div>{p.barcode}</div>
-                    </td>
-                    <td className="py-3 px-2">
-                      <p className="font-extrabold text-slate-900 dark:text-white">{lang === 'ar' ? p.nameAr : p.nameEn}</p>
-                      <p className="text-[11px] text-slate-400">{p.category}</p>
-                    </td>
-                    <td className="py-3 px-2 text-end font-black text-teal-700 dark:text-teal-400 tabular-nums">
-                      {formatMoney(p.price, company.defaultCurrency, lang)}
-                    </td>
-                    {branches.map((b) => {
-                      const q = p.stockByBranch?.[b.id] ?? 0;
+          {/* Search Bar + Products Table */}
+          <div className="enterprise-card rounded-3xl p-4 sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h3 className="font-black text-sm text-slate-900 dark:text-white">
+                {isAr ? `قائمة الأصناف والكميات (${filteredProducts.length})` : `Products Catalog (${filteredProducts.length})`}
+              </h3>
+              <div className="relative w-full sm:w-72">
+                <Search className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
+                <input
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder={isAr ? 'بحث بالاسم، SKU، الباركود، أو التصنيف...' : 'Search name, SKU, barcode...'}
+                  className="w-full ps-9 pe-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold"
+                />
+              </div>
+            </div>
+
+            {filteredProducts.length === 0 ? (
+              <div className="py-10 text-center text-xs sm:text-sm text-slate-400">
+                {isAr ? 'لا توجد أصناف مسجلة بعد — أضف أول صنف من البطاقة بالأعلى.' : 'No products found — add your first product above.'}
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[780px] text-start text-xs sm:text-sm">
+                  <thead>
+                    <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                      <th className="py-2.5 px-2 text-start">SKU / Barcode</th>
+                      <th className="py-2.5 px-2 text-start">{isAr ? 'المنتج / الوحدة' : 'Product / Unit'}</th>
+                      <th className="py-2.5 px-2 text-end">{isAr ? 'سعر البيع' : 'Sale Price'}</th>
+                      <th className="py-2.5 px-2 text-end">{isAr ? 'التكلفة / الهامش' : 'Cost / Margin'}</th>
+                      {branches.map((b) => (
+                        <th key={b.id} className="py-2.5 px-2 text-center text-[11px]">
+                          {isAr ? b.nameAr.split('—')[0] : b.nameEn?.split('—')[0] || b.nameAr}
+                        </th>
+                      ))}
+                      <th className="py-2.5 px-2 text-end">{isAr ? 'إجراءات' : 'Actions'}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {filteredProducts.map((p) => {
+                      const minTh = Number(p.minStock ?? 5);
+                      const pMargin = p.price > 0 && p.cost > 0 ? Math.round(((p.price - p.cost) / p.price) * 100) : null;
                       return (
-                        <td key={b.id} className="py-3 px-2 text-center">
-                          <span
-                            className={`px-2.5 py-1 rounded-lg text-xs font-black ${
-                              q < 10
-                                ? 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300'
-                                : 'bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200'
-                            }`}
-                          >
-                            {q > 500 ? '∞' : q}
-                          </span>
-                        </td>
+                        <tr key={p.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                          <td dir="ltr" className="py-3 px-2 font-mono text-[11px] text-slate-500">
+                            <div className="font-bold text-slate-700 dark:text-slate-300">{p.sku}</div>
+                            <div>{p.barcode}</div>
+                          </td>
+                          <td className="py-3 px-2">
+                            <p className="font-extrabold text-slate-900 dark:text-white">{isAr ? p.nameAr : p.nameEn || p.nameAr}</p>
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400 mt-0.5">
+                              <span>{p.category}</span>
+                              {p.unit && <span>• {p.unit}</span>}
+                              {p.location && (
+                                <span className="inline-flex items-center gap-0.5 text-teal-600 dark:text-teal-400 font-bold">
+                                  <MapPin className="w-3 h-3" />
+                                  {p.location}
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="py-3 px-2 text-end">
+                            <div className="font-black text-teal-700 dark:text-teal-400 tabular-nums">
+                              {formatMoney(p.price, currency, lang)}
+                            </div>
+                            {Number(p.wholesalePrice || 0) > 0 && (
+                              <div className="text-[10px] text-slate-400 font-mono">
+                                {isAr ? 'جملة:' : 'WS:'} {Number(p.wholesalePrice).toFixed(2)}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-3 px-2 text-end">
+                            <div className="font-mono text-slate-600 dark:text-slate-300">
+                              {formatMoney(p.cost || 0, currency, lang)}
+                            </div>
+                            {pMargin !== null && (
+                              <span className="inline-block px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-black">
+                                +{pMargin}%
+                              </span>
+                            )}
+                          </td>
+                          {branches.map((b) => {
+                            const q = p.stockByBranch?.[b.id] ?? 0;
+                            const isLow = q <= minTh && q < 900;
+                            return (
+                              <td key={b.id} className="py-3 px-2 text-center">
+                                <span
+                                  className={`px-2.5 py-1 rounded-lg text-xs font-black ${
+                                    isLow
+                                      ? 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300'
+                                      : 'bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200'
+                                  }`}
+                                >
+                                  {q > 500 ? '∞' : q}
+                                </span>
+                              </td>
+                            );
+                          })}
+                          <td className="py-3 px-2 text-end whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => handleEditProduct(p)}
+                                className="p-2 rounded-xl bg-slate-100 hover:bg-teal-50 dark:bg-slate-800 text-slate-600 hover:text-teal-600"
+                                title={isAr ? 'تعديل الصنف' : 'Edit Product'}
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => deleteProduct(p.id)}
+                                className="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 text-rose-600"
+                                title={isAr ? 'حذف الصنف' : 'Delete Product'}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
                       );
                     })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -238,31 +614,31 @@ export default function InventoryBranches() {
           <form onSubmit={handleAddBranch} className="enterprise-card rounded-3xl p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
             <input
               required
-              placeholder={lang === 'ar' ? 'اسم الفرع أو المستودع *' : 'Branch / Warehouse Name *'}
+              placeholder={isAr ? 'اسم الفرع أو المستودع *' : 'Branch / Warehouse Name *'}
               value={branchForm.nameAr}
               onChange={(e) => setBranchForm({ ...branchForm, nameAr: e.target.value })}
               className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold"
             />
             <input
-              placeholder={lang === 'ar' ? 'المدينة' : 'City'}
+              placeholder={isAr ? 'المدينة' : 'City'}
               value={branchForm.city}
               onChange={(e) => setBranchForm({ ...branchForm, city: e.target.value })}
               className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs"
             />
             <input
-              placeholder={lang === 'ar' ? 'العنوان' : 'Address'}
+              placeholder={isAr ? 'العنوان' : 'Address'}
               value={branchForm.address}
               onChange={(e) => setBranchForm({ ...branchForm, address: e.target.value })}
               className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs"
             />
             <input
-              placeholder={lang === 'ar' ? 'الهاتف' : 'Phone'}
+              placeholder={isAr ? 'الهاتف' : 'Phone'}
               value={branchForm.phone}
               onChange={(e) => setBranchForm({ ...branchForm, phone: e.target.value })}
               className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs"
             />
             <button type="submit" className="px-4 py-2.5 rounded-xl bg-teal-600 text-white font-extrabold text-xs">
-              + {lang === 'ar' ? 'إضافة فرع' : 'Add Branch'}
+              + {isAr ? 'إضافة فرع' : 'Add Branch'}
             </button>
           </form>
 
@@ -284,18 +660,22 @@ export default function InventoryBranches() {
                     </span>
                     {b.isMain && (
                       <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 text-[10px] font-black">
-                        {lang === 'ar' ? 'الفرع الرئيسي' : 'HQ'}
+                        {isAr ? 'الفرع الرئيسي' : 'HQ'}
                       </span>
                     )}
                   </div>
                   <div>
-                    <h3 className="font-black text-base">{lang === 'ar' ? b.nameAr : b.nameEn || b.nameAr}</h3>
-                    <p className="text-xs text-slate-500 mt-0.5">{b.city} — {b.address}</p>
+                    <h3 className="font-black text-base">{isAr ? b.nameAr : b.nameEn || b.nameAr}</h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {b.city} {b.address ? `— ${b.address}` : ''}
+                    </p>
                     <p className="text-xs text-slate-400 mt-0.5">{b.phone}</p>
                   </div>
                   <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex justify-between text-xs font-extrabold">
-                    <span>{totalItems} {lang === 'ar' ? 'وحدة مخزون' : 'units'}</span>
-                    <span className="text-teal-600 dark:text-teal-400">{formatMoney(totalValue, company.defaultCurrency, lang)}</span>
+                    <span>
+                      {totalItems} {isAr ? 'وحدة مخزون' : 'units'}
+                    </span>
+                    <span className="text-teal-600 dark:text-teal-400">{formatMoney(totalValue, currency, lang)}</span>
                   </div>
                 </div>
               );
@@ -313,9 +693,13 @@ export default function InventoryBranches() {
               onChange={(e) => setTransferForm({ ...transferForm, productId: e.target.value })}
               className="px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold"
             >
-              {products.filter((p) => (p.stockByBranch?.[branches[0]?.id] || 0) < 500).map((p) => (
-                <option key={p.id} value={p.id}>{lang === 'ar' ? p.nameAr : p.nameEn}</option>
-              ))}
+              {products
+                .filter((p) => (p.stockByBranch?.[branches[0]?.id] || 0) < 500)
+                .map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {isAr ? p.nameAr : p.nameEn}
+                  </option>
+                ))}
             </select>
             <select
               value={transferForm.fromBranchId}
@@ -323,7 +707,9 @@ export default function InventoryBranches() {
               className="px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold"
             >
               {branches.map((b) => (
-                <option key={b.id} value={b.id}>{lang === 'ar' ? `من: ${b.nameAr}` : `From: ${b.nameEn}`}</option>
+                <option key={b.id} value={b.id}>
+                  {isAr ? `من: ${b.nameAr}` : `From: ${b.nameEn}`}
+                </option>
               ))}
             </select>
             <select
@@ -332,7 +718,9 @@ export default function InventoryBranches() {
               className="px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold"
             >
               {branches.map((b) => (
-                <option key={b.id} value={b.id}>{lang === 'ar' ? `إلى: ${b.nameAr}` : `To: ${b.nameEn}`}</option>
+                <option key={b.id} value={b.id}>
+                  {isAr ? `إلى: ${b.nameAr}` : `To: ${b.nameEn}`}
+                </option>
               ))}
             </select>
             <input
@@ -340,29 +728,35 @@ export default function InventoryBranches() {
               min={1}
               value={transferForm.qty}
               onChange={(e) => setTransferForm({ ...transferForm, qty: e.target.value })}
-              placeholder={lang === 'ar' ? 'الكمية' : 'Qty'}
+              placeholder={isAr ? 'الكمية' : 'Qty'}
               className="px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold"
             />
             <button type="submit" className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs">
-              {lang === 'ar' ? 'تنفيذ النقل الآن' : 'Transfer Stock'}
+              {isAr ? 'تنفيذ النقل الآن' : 'Transfer Stock'}
             </button>
           </form>
 
           <div className="enterprise-card rounded-3xl p-5 space-y-2.5">
-            <h3 className="font-black text-sm">{lang === 'ar' ? 'سجل التحويلات المخزنية بين الفروع' : 'Inter-Branch Transfer Ledger'}</h3>
-            {stockTransfers.map((tr) => (
-              <div key={tr.id} className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div>
-                  <p className="font-extrabold text-slate-900 dark:text-white">{tr.productName}</p>
-                  <p className="text-slate-500 mt-0.5">
-                    {getBranchName(tr.fromBranchId)} ← {getBranchName(tr.toBranchId)} • {tr.userName}
-                  </p>
+            <h3 className="font-black text-sm">{isAr ? 'سجل التحويلات المخزنية بين الفروع' : 'Inter-Branch Transfer Ledger'}</h3>
+            {stockTransfers.length === 0 ? (
+              <p className="text-xs text-slate-400 text-center py-6">
+                {isAr ? 'لا توجد تحويلات مخزنية مسجلة بعد.' : 'No inter-branch transfers recorded yet.'}
+              </p>
+            ) : (
+              stockTransfers.map((tr) => (
+                <div key={tr.id} className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div>
+                    <p className="font-extrabold text-slate-900 dark:text-white">{tr.productName}</p>
+                    <p className="text-slate-500 mt-0.5">
+                      {getBranchName(tr.fromBranchId)} ← {getBranchName(tr.toBranchId)} • {tr.userName}
+                    </p>
+                  </div>
+                  <span className="px-3 py-1 rounded-xl bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-black">
+                    +{tr.qty} {isAr ? 'وحدة' : 'units'}
+                  </span>
                 </div>
-                <span className="px-3 py-1 rounded-xl bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-black">
-                  +{tr.qty} {lang === 'ar' ? 'وحدة' : 'units'}
-                </span>
-              </div>
-            ))}
+              ))
+            )}
           </div>
         </div>
       )}

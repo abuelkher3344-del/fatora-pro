@@ -31,8 +31,12 @@ export function buildEscPosReceiptBytes({ company, invoice, printerSettings, tlv
   if (invoice.originalInvoiceNumber) text(`Ref Inv: #${invoice.originalInvoiceNumber}`);
   if (invoice.returnReason) text(`Reason : ${invoice.returnReason}`);
   text(`Date   : ${new Date(invoice.date).toLocaleString('en-GB')}`);
+  text(`Pay    : ${(invoice.paymentMethod || 'cash').toUpperCase()} (${(invoice.status || 'paid').toUpperCase()})`);
   text(`Client : ${invoice.customerName || 'Walk-in'}`);
+  if (invoice.customerCode && invoice.customerCode !== 'CUST-0000') text(`Code   : ${invoice.customerCode}`);
   if (invoice.customerPhone) text(`Phone  : ${invoice.customerPhone}`);
+  if (invoice.customerAddress) text(`Addr   : ${invoice.customerAddress}`);
+  if (invoice.customerPostalCode) text(`Postal : ${invoice.customerPostalCode}`);
   text('--------------------------------');
 
   (invoice.items || []).forEach((item) => {

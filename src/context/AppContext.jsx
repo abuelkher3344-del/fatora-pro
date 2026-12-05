@@ -293,11 +293,44 @@ export function AppProvider({ children }) {
     [activeUser]
   );
 
+  // ---------- Enterprise Sequential Code Generators ----------
+  const getNextDocumentNumber = useCallback(
+    (docType = 'tax_invoice') => {
+      const docMeta = DOC_TYPES[docType] || DOC_TYPES.tax_invoice;
+      const year = new Date().getFullYear();
+      const prefixStr = `${docMeta.prefix}-${year}-`;
+      let maxSeq = 1000;
+      invoices.forEach((inv) => {
+        if (typeof inv.number === 'string' && inv.number.startsWith(prefixStr)) {
+          const n = parseInt(inv.number.slice(prefixStr.length), 10);
+          if (!Number.isNaN(n) && n > maxSeq) maxSeq = n;
+        }
+      });
+      return `${prefixStr}${maxSeq + 1}`;
+    },
+    [invoices]
+  );
+
+  const getNextPartyCode = useCallback(
+    (partyType = 'customer') => {
+      const list = partyType === 'supplier' ? suppliers : customers;
+      const prefix = partyType === 'supplier' ? 'SUP-' : 'CUST-';
+      let maxNum = 0;
+      list.forEach((p) => {
+        if (typeof p.code === 'string' && p.code.startsWith(prefix)) {
+          const n = parseInt(p.code.slice(prefix.length), 10);
+          if (!Number.isNaN(n) && n > maxNum) maxNum = n;
+        }
+      });
+      return `${prefix}${String(maxNum + 1).padStart(4, '0')}`;
+    },
+    [customers, suppliers]
+  );
+
   // ---------- Enterprise CRUD Operations ----------
   const createInvoice = useCallback(
     async (payload) => {
       const docMeta = DOC_TYPES[payload.type] || DOC_TYPES.tax_invoice;
-      const seq = 1001 + invoices.length + Math.floor(Math.random() * 9);
       const nowIso = new Date().toISOString();
       const rawSubtotal = (payload.items || []).reduce(
         (s, it) => s + Number(it.qty || 0) * Number(it.price || 0) - Number(it.discount || 0),
@@ -309,19 +342,45 @@ export function AppProvider({ children }) {
       const total = Number((netBeforeVat + vatAmount).toFixed(2));
       const isCredit = payload.paymentMethod === 'credit';
       const isDraftType = payload.type === 'quotation' || payload.type === 'purchase_order';
-      const status = isDraftType ? 'draft' : isCredit ? 'overdue' : 'paid';
-      const paidAmount = status === 'paid' ? total : Number(payload.paidAmount || 0);
+      const isCreditNote = payload.type === 'credit_note';
+
+      let paidAmount = total;
+      let status = 'paid';
+      if (isDraftType) {
+        status = 'draft';
+        paidAmount = 0;
+      } else if (isCreditNote) {
+        status = 'paid';
+        paidAmount = total;
+      } else if (isCredit) {
+        const requestedPaid = Math.max(0, Math.min(total, Number(payload.paidAmount || 0)));
+        paidAmount = Number(requestedPaid.toFixed(2));
+        if (paidAmount >= total && total > 0) status = 'paid';
+        else if (paidAmount > 0) status = 'partial';
+        else status = 'credit';
+      } else {
+        paidAmount = total;
+        status = 'paid';
+      }
+
+      const invoiceNumber =
+        payload.number && String(payload.number).trim()
+          ? String(payload.number).trim()
+          : getNextDocumentNumber(payload.type || 'tax_invoice');
 
       const newInv = {
         id: `inv-${Date.now()}`,
-        number: payload.number || `${docMeta.prefix}-${new Date().getFullYear()}-${seq}`,
+        number: invoiceNumber,
         type: payload.type || 'tax_invoice',
         status,
         branchId: payload.branchId || activeBranchId,
         customerId: payload.customerId || 'c-walkin',
+        customerCode: payload.customerCode || '',
         customerName: payload.customerName || (lang === 'ar' ? 'عميل نقدي' : 'Walk-in Customer'),
         customerPhone: payload.customerPhone || '',
         customerVat: payload.customerVat || '',
+        customerAddress: payload.customerAddress || '',
+        customerPostalCode: payload.customerPostalCode || '',
         date: payload.date || nowIso,
         dueDate: payload.dueDate || nowIso,
         currency: payload.currency || company.defaultCurrency || 'SAR',
@@ -364,11 +423,12 @@ export function AppProvider({ children }) {
         }
       }
 
-      // Update customer receivable balance for unpaid/credit invoices (not credit notes)
-      if (isCredit && !isDraftType && newInv.type !== 'credit_note' && newInv.customerId && newInv.customerId !== 'c-walkin') {
+      // Update customer receivable balance for unpaid/credit/partial sales invoices
+      const unpaidDelta = Math.max(0, Number((total - paidAmount).toFixed(2)));
+      if (isCredit && !isDraftType && !isCreditNote && unpaidDelta > 0 && newInv.customerId && newInv.customerId !== 'c-walkin') {
         const cust = await db.customers.get(newInv.customerId);
         if (cust) {
-          cust.balance = Number(((cust.balance || 0) + (total - paidAmount)).toFixed(2));
+          cust.balance = Number(((cust.balance || 0) + unpaidDelta).toFixed(2));
           cust.updatedAt = nowIso;
           await db.customers.put(cust);
         }
@@ -380,7 +440,7 @@ export function AppProvider({ children }) {
       setSelectedPrintInvoiceId(newInv.id);
       return newInv;
     },
-    [invoices.length, company, activeBranchId, activeUser.name, lang, logAudit, reloadAllFromDB, syncSettings.autoSync, runSyncNow]
+    [getNextDocumentNumber, company, activeBranchId, activeUser.name, lang, logAudit, reloadAllFromDB, syncSettings.autoSync, runSyncNow]
   );
 
   // Helper: inspect prior returns linked to a specific original sales invoice
@@ -445,9 +505,12 @@ export function AppProvider({ children }) {
         type: 'credit_note',
         branchId: originalInvoice.branchId || activeBranchId,
         customerId: originalInvoice.customerId || 'c-walkin',
+        customerCode: originalInvoice.customerCode || '',
         customerName: originalInvoice.customerName,
         customerPhone: originalInvoice.customerPhone || '',
         customerVat: originalInvoice.customerVat || '',
+        customerAddress: originalInvoice.customerAddress || '',
+        customerPostalCode: originalInvoice.customerPostalCode || '',
         currency: originalInvoice.currency || company.defaultCurrency || 'SAR',
         vatRate: originalInvoice.vatRate ?? company.defaultVatRate ?? 15,
         paymentMethod: refundMethod || originalInvoice.paymentMethod || 'cash',
@@ -566,15 +629,32 @@ export function AppProvider({ children }) {
         id: prod.id || `p-${Date.now()}`,
         price: Number(prod.price || 0),
         cost: Number(prod.cost || 0),
+        wholesalePrice: prod.wholesalePrice !== undefined && prod.wholesalePrice !== '' ? Number(prod.wholesalePrice) : 0,
+        unit: prod.unit || 'حبة',
+        taxRate: prod.taxRate !== undefined && prod.taxRate !== '' ? Number(prod.taxRate) : Number(company.defaultVatRate ?? 15),
+        minStock: prod.minStock !== undefined && prod.minStock !== '' ? Number(prod.minStock) : 5,
+        location: prod.location || '',
+        notes: prod.notes || '',
         stockByBranch: prod.stockByBranch || { [activeBranchId]: 10 },
         updatedAt: nowIso,
       };
       await db.products.put(item);
       await logAudit('SAVE_PRODUCT', item.sku || item.id, `حفظ المنتج: ${item.nameAr}`);
       await reloadAllFromDB();
-      showToast(lang === 'ar' ? 'تم حفظ المنتج بنجاح' : 'Product saved');
+      showToast(lang === 'ar' ? 'تم حفظ بطاقة الصنف بنجاح' : 'Product card saved');
+      return item;
     },
-    [activeBranchId, logAudit, reloadAllFromDB, showToast, lang]
+    [activeBranchId, company.defaultVatRate, logAudit, reloadAllFromDB, showToast, lang]
+  );
+
+  const deleteProduct = useCallback(
+    async (productId) => {
+      await db.products.delete(productId);
+      await logAudit('DELETE_PRODUCT', productId, 'حذف صنف من المخزون');
+      await reloadAllFromDB();
+      showToast(lang === 'ar' ? 'تم حذف الصنف من المخزون' : 'Product deleted', 'info');
+    },
+    [logAudit, reloadAllFromDB, showToast, lang]
   );
 
   const transferStock = useCallback(
@@ -634,15 +714,22 @@ export function AppProvider({ children }) {
       const item = {
         ...party,
         id: party.id || `${partyType === 'supplier' ? 's' : 'c'}-${Date.now()}`,
+        code: (party.code && String(party.code).trim()) || getNextPartyCode(partyType),
+        address: party.address || '',
+        postalCode: party.postalCode || '',
+        email: party.email || '',
+        phone: party.phone || '',
+        vatNumber: party.vatNumber || '',
         balance: Number(party.balance || 0),
         updatedAt: nowIso,
       };
       await table.put(item);
-      await logAudit(partyType === 'supplier' ? 'SAVE_SUPPLIER' : 'SAVE_CUSTOMER', item.id, item.name);
+      await logAudit(partyType === 'supplier' ? 'SAVE_SUPPLIER' : 'SAVE_CUSTOMER', item.code, `${item.name} (${item.code})`);
       await reloadAllFromDB();
-      showToast(lang === 'ar' ? 'تم الحفظ بنجاح' : 'Saved successfully');
+      showToast(lang === 'ar' ? `تم حفظ البيانات بنجاح (${item.code})` : `Saved successfully (${item.code})`);
+      return item;
     },
-    [logAudit, reloadAllFromDB, showToast, lang]
+    [getNextPartyCode, logAudit, reloadAllFromDB, showToast, lang]
   );
 
   const saveExpense = useCallback(
@@ -778,7 +865,7 @@ export function AppProvider({ children }) {
     const overdueInvoices = salesInvoices.filter((i) => {
       if (i.status === 'returned') return false;
       const effectiveDue = Math.max(0, Number(i.total || 0) - Number(i.returnedAmount || 0) - Number(i.paidAmount || 0));
-      return i.status === 'overdue' || effectiveDue > 0.01;
+      return i.status === 'overdue' || i.status === 'credit' || i.status === 'partial' || effectiveDue > 0.01;
     });
     const overdueAmount = overdueInvoices.reduce(
       (s, i) => s + Math.max(0, Number(i.total || 0) - Number(i.returnedAmount || 0) - Number(i.paidAmount || 0)),
@@ -786,7 +873,8 @@ export function AppProvider({ children }) {
     );
     const lowStockProducts = products.filter((p) => {
       const branchQty = Number(p.stockByBranch?.[activeBranchId] ?? 0);
-      return branchQty < 10 && branchQty < 900;
+      const threshold = Number(p.minStock ?? 10);
+      return branchQty <= threshold && branchQty < 900;
     });
     return {
       grossSales,
@@ -877,6 +965,8 @@ export function AppProvider({ children }) {
     isInstalled,
     triggerInstall,
     metrics,
+    getNextDocumentNumber,
+    getNextPartyCode,
     createInvoice,
     getInvoiceReturnSummary,
     createSalesReturn,
@@ -886,6 +976,7 @@ export function AppProvider({ children }) {
     convertQuotationToInvoice,
     markInvoicePaid,
     saveProduct,
+    deleteProduct,
     transferStock,
     saveBranch,
     saveParty,

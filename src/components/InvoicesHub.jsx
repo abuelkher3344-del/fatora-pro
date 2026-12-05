@@ -14,6 +14,13 @@ import {
   ChevronDown,
   Search,
   RotateCcw,
+  Hash,
+  MapPin,
+  Banknote,
+  CreditCard,
+  Building,
+  Clock,
+  Calendar,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { DOC_TYPES, INVOICE_STATUS, PAYMENT_METHODS } from '../i18n/translations';
@@ -28,6 +35,13 @@ const createEmptyItem = () => ({
   discount: 0,
 });
 
+const PAYMENT_OPTIONS = [
+  { id: 'cash', icon: Banknote, ar: 'نقدي (Cash)', en: 'Cash' },
+  { id: 'card', icon: CreditCard, ar: 'شبكة / مدى (Card)', en: 'Card / Mada' },
+  { id: 'transfer', icon: Building, ar: 'تحويل بنكي (Transfer)', en: 'Bank Transfer' },
+  { id: 'credit', icon: Clock, ar: 'آجل — ذمم عملاء (Credit)', en: 'Credit (Receivable)' },
+];
+
 export default function InvoicesHub() {
   const {
     lang,
@@ -35,6 +49,8 @@ export default function InvoicesHub() {
     customers,
     products,
     company,
+    getNextDocumentNumber,
+    getNextPartyCode,
     createInvoice,
     saveParty,
     convertQuotationToInvoice,
@@ -46,20 +62,28 @@ export default function InvoicesHub() {
     showToast,
   } = useApp();
 
+  const isAr = lang === 'ar';
   const [filterType, setFilterType] = useState('ALL');
   const [modalOpen, setModalOpen] = useState(false);
+  const [customNumTouched, setCustomNumTouched] = useState(false);
   const [openDropdownIdx, setOpenDropdownIdx] = useState(null);
   const dropdownContainerRef = useRef(null);
 
   const [form, setForm] = useState({
+    number: '',
     type: 'tax_invoice',
+    date: new Date().toISOString().slice(0, 10),
     customerId: 'c-walkin',
+    customerCode: 'CUST-0000',
     customerName: '',
     customerPhone: '',
     customerVat: '',
+    customerAddress: '',
+    customerPostalCode: '',
     currency: company.defaultCurrency || 'SAR',
     vatRate: company.defaultVatRate ?? 15,
-    paymentMethod: 'transfer',
+    paymentMethod: 'cash',
+    paidAmount: '',
     discountTotal: 0,
     notes: '',
     items: [createEmptyItem()],
@@ -88,15 +112,22 @@ export default function InvoicesHub() {
   }, [modalOpen]);
 
   const openNewDocModal = () => {
+    setCustomNumTouched(false);
     setForm({
+      number: getNextDocumentNumber('tax_invoice'),
       type: 'tax_invoice',
+      date: new Date().toISOString().slice(0, 10),
       customerId: 'c-walkin',
+      customerCode: 'CUST-0000',
       customerName: '',
       customerPhone: '',
       customerVat: '',
+      customerAddress: '',
+      customerPostalCode: '',
       currency: company.defaultCurrency || 'SAR',
       vatRate: company.defaultVatRate ?? 15,
-      paymentMethod: 'transfer',
+      paymentMethod: 'cash',
+      paidAmount: '',
       discountTotal: 0,
       notes: '',
       items: [createEmptyItem()],
@@ -105,23 +136,37 @@ export default function InvoicesHub() {
     setModalOpen(true);
   };
 
+  const handleDocTypeChange = (nextType) => {
+    setForm((prev) => ({
+      ...prev,
+      type: nextType,
+      number: customNumTouched ? prev.number : getNextDocumentNumber(nextType),
+    }));
+  };
+
   const handleSelectCustomer = (custId) => {
     const match = customers.find((c) => c.id === custId);
     if (match && match.id !== 'c-walkin') {
       setForm((prev) => ({
         ...prev,
         customerId: match.id,
+        customerCode: match.code || getNextPartyCode('customer'),
         customerName: match.name || '',
         customerPhone: match.phone || '',
         customerVat: match.vatNumber || '',
+        customerAddress: match.address || '',
+        customerPostalCode: match.postalCode || '',
       }));
     } else {
       setForm((prev) => ({
         ...prev,
         customerId: 'c-walkin',
+        customerCode: 'CUST-0000',
         customerName: '',
         customerPhone: '',
         customerVat: '',
+        customerAddress: '',
+        customerPostalCode: '',
       }));
     }
   };
@@ -162,7 +207,8 @@ export default function InvoicesHub() {
       (p) =>
         (p.nameAr || '').toLowerCase().includes(q) ||
         (p.nameEn || '').toLowerCase().includes(q) ||
-        (p.sku || '').toLowerCase().includes(q)
+        (p.sku || '').toLowerCase().includes(q) ||
+        (p.barcode || '').toLowerCase().includes(q)
     );
   };
 
@@ -173,37 +219,77 @@ export default function InvoicesHub() {
   const netSub = Math.max(0, rawSub - Number(form.discountTotal || 0));
   const vatAmt = Number(((netSub * Number(form.vatRate || 0)) / 100).toFixed(2));
   const grandTotal = Number((netSub + vatAmt).toFixed(2));
+  const creditPaidNum = form.paymentMethod === 'credit' ? Math.max(0, Math.min(grandTotal, Number(form.paidAmount || 0))) : grandTotal;
+  const creditRemaining = Math.max(0, Number((grandTotal - creditPaidNum).toFixed(2)));
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     const validItems = form.items.filter((it) => (it.nameAr || it.nameEn || '').trim() && Number(it.qty) > 0);
     if (!validItems.length) {
-      showToast(lang === 'ar' ? 'أضف بنداً واحداً على الأقل مع الاسم والسعر' : 'Add at least one item', 'error');
+      showToast(isAr ? 'أضف بنداً واحداً على الأقل مع الاسم والسعر' : 'Add at least one item', 'error');
       return;
     }
+
     const selectedCust = customers.find((c) => c.id === form.customerId);
-    const finalName = form.customerName.trim() || selectedCust?.name || (lang === 'ar' ? 'عميل نقدي' : 'Walk-in');
+    const finalName = form.customerName.trim() || selectedCust?.name || (isAr ? 'عميل نقدي' : 'Walk-in');
     const finalPhone = form.customerPhone.trim() || selectedCust?.phone || '';
     const finalVat = form.customerVat.trim() || selectedCust?.vatNumber || '';
+    const finalAddress = form.customerAddress.trim() || selectedCust?.address || '';
+    const finalPostal = form.customerPostalCode.trim() || selectedCust?.postalCode || '';
 
-    // Auto-save new customer into CRM if name & phone entered manually
+    // Auto-save / resolve customer in CRM so Credit (آجل) sales ALWAYS add debt to the exact customer record
     let finalCustId = selectedCust?.id || 'c-walkin';
-    if (form.customerName.trim() && finalCustId === 'c-walkin' && finalPhone) {
-      const exists = customers.find((c) => c.phone === finalPhone);
-      if (exists) finalCustId = exists.id;
-      else await saveParty('customer', { name: finalName, phone: finalPhone, email: '', vatNumber: finalVat, balance: 0 });
+    let finalCode = form.customerCode.trim() || selectedCust?.code || 'CUST-0000';
+
+    if (form.customerName.trim() && finalCustId === 'c-walkin') {
+      const exists =
+        (finalPhone && customers.find((c) => c.id !== 'c-walkin' && c.phone === finalPhone)) ||
+        customers.find((c) => c.id !== 'c-walkin' && c.name.trim().toLowerCase() === finalName.toLowerCase());
+      if (exists) {
+        finalCustId = exists.id;
+        finalCode = exists.code || finalCode;
+      } else {
+        const autoCode = finalCode && finalCode !== 'CUST-0000' ? finalCode : getNextPartyCode('customer');
+        const createdCust = await saveParty('customer', {
+          code: autoCode,
+          name: finalName,
+          phone: finalPhone,
+          email: '',
+          vatNumber: finalVat,
+          address: finalAddress,
+          postalCode: finalPostal,
+          balance: 0,
+        });
+        if (createdCust) {
+          finalCustId = createdCust.id;
+          finalCode = createdCust.code;
+        }
+      }
     }
+
+    // Build ISO date preserving current time if today
+    const dateIso = form.date
+      ? form.date === new Date().toISOString().slice(0, 10)
+        ? new Date().toISOString()
+        : new Date(`${form.date}T12:00:00`).toISOString()
+      : new Date().toISOString();
 
     const created = await createInvoice({
       ...form,
+      number: form.number.trim() || getNextDocumentNumber(form.type),
+      date: dateIso,
+      paidAmount: form.paymentMethod === 'credit' ? creditPaidNum : grandTotal,
       items: validItems.map((it) => ({ ...it, nameEn: it.nameEn || it.nameAr })),
       customerId: finalCustId,
+      customerCode: finalCode,
       customerName: finalName,
       customerPhone: finalPhone,
       customerVat: finalVat,
+      customerAddress: finalAddress,
+      customerPostalCode: finalPostal,
     });
     setModalOpen(false);
-    showToast(`${lang === 'ar' ? 'تم إصدار المستند:' : 'Document issued:'} ${created.number}`);
+    showToast(`${isAr ? 'تم إصدار المستند:' : 'Document issued:'} ${created.number}`);
     openInPrintStudio(created.id);
   };
 
@@ -216,12 +302,12 @@ export default function InvoicesHub() {
             <span className="w-10 h-10 rounded-2xl bg-gradient-to-br from-teal-600 to-sky-600 text-white flex items-center justify-center shadow-md">
               <FileText className="w-5 h-5" />
             </span>
-            {lang === 'ar' ? 'الفواتير والمستندات المحاسبية (ZATCA)' : 'Accounting Invoices & Documents'}
+            {isAr ? 'الفواتير والمستندات المحاسبية (ZATCA)' : 'Accounting Invoices & Documents'}
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-            {lang === 'ar'
-              ? 'فواتير ضريبية ومبسطة بـ ZATCA TLV QR، عروض أسعار قابلة للتحويل، أوامر شراء، وإشعارات دائنة ومدينة.'
-              : 'ZATCA TLV QR Tax Invoices, Simplified Receipts, 1-Click Convertible Quotations, POs, Credit & Debit Notes.'}
+            {isAr
+              ? 'فواتير ضريبية ومبسطة برقم تسلسلي وكود وعنوان العميل وطرق الدفع الآجلة والفورية ورمز ZATCA TLV QR.'
+              : 'Sequential ZATCA Tax Invoices, Simplified Receipts, Credit Sales, Full Customer Details & Convertible Quotations.'}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 self-start">
@@ -230,14 +316,14 @@ export default function InvoicesHub() {
             className="inline-flex items-center gap-2 px-4 py-3 rounded-2xl bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 font-extrabold text-xs sm:text-sm transition"
           >
             <RotateCcw className="w-4 h-4" />
-            <span>{lang === 'ar' ? 'المرتجعات والإشعارات الدائنة' : 'Returns & Credit Notes'}</span>
+            <span>{isAr ? 'المرتجعات والإشعارات الدائنة' : 'Returns & Credit Notes'}</span>
           </button>
           <button
             onClick={openNewDocModal}
             className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-gradient-to-r from-teal-600 to-emerald-600 text-white font-extrabold text-xs sm:text-sm shadow-md"
           >
             <Plus className="w-4 h-4" />
-            <span>{lang === 'ar' ? 'إصدار مستند جديد' : 'Create Document'}</span>
+            <span>{isAr ? 'إصدار مستند جديد' : 'Create Document'}</span>
           </button>
         </div>
       </div>
@@ -252,7 +338,7 @@ export default function InvoicesHub() {
               : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
           }`}
         >
-          {lang === 'ar' ? `الكل (${invoices.length})` : `All (${invoices.length})`}
+          {isAr ? `الكل (${invoices.length})` : `All (${invoices.length})`}
         </button>
         {Object.entries(DOC_TYPES).map(([k, v]) => (
           <button
@@ -274,19 +360,19 @@ export default function InvoicesHub() {
         <div className="enterprise-card rounded-3xl p-10 text-center space-y-3">
           <FileText className="w-10 h-10 text-teal-600 mx-auto opacity-75" />
           <h3 className="font-black text-base text-slate-800 dark:text-white">
-            {lang === 'ar' ? 'لا توجد فواتير أو مستندات حالياً' : 'No Invoices or Documents Yet'}
+            {isAr ? 'لا توجد فواتير أو مستندات حالياً' : 'No Invoices or Documents Yet'}
           </h3>
           <p className="text-xs text-slate-500">
-            {lang === 'ar'
-              ? 'ابدأ بإصدار أول فاتورة ضريبية أو عرض سعر برقم هاتف العميل ورمز ZATCA QR.'
-              : 'Issue your first ZATCA Tax Invoice or Quotation with customer phone & WhatsApp sharing.'}
+            {isAr
+              ? 'ابدأ بإصدار أول فاتورة ضريبية برقم تسلسلي وكود وعنوان العميل ورمز ZATCA QR.'
+              : 'Issue your first ZATCA Tax Invoice with sequential numbering, full customer profile & WhatsApp sharing.'}
           </p>
           <button
             onClick={openNewDocModal}
             className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-teal-600 hover:bg-teal-700 text-white font-extrabold text-xs"
           >
             <Plus className="w-4 h-4" />
-            <span>{lang === 'ar' ? 'إصدار أول مستند الآن' : 'Create First Document'}</span>
+            <span>{isAr ? 'إصدار أول مستند الآن' : 'Create First Document'}</span>
           </button>
         </div>
       )}
@@ -298,6 +384,7 @@ export default function InvoicesHub() {
           const st = INVOICE_STATUS[inv.status] || INVOICE_STATUS.paid;
           const isReturnable = inv.type === 'tax_invoice' || inv.type === 'simplified_invoice';
           const retSummary = isReturnable ? getInvoiceReturnSummary(inv) : null;
+          const canCollect = inv.status === 'overdue' || inv.status === 'credit' || inv.status === 'partial';
           return (
             <div key={inv.id} className="enterprise-card rounded-2xl p-4 space-y-3">
               <div className="flex items-start justify-between gap-2">
@@ -307,10 +394,17 @@ export default function InvoicesHub() {
                   </div>
                   {inv.originalInvoiceNumber && (
                     <div className="text-[11px] font-bold text-rose-600 mt-0.5">
-                      {lang === 'ar' ? `مرجع الفاتورة: #${inv.originalInvoiceNumber}` : `Ref Invoice: #${inv.originalInvoiceNumber}`}
+                      {isAr ? `مرجع الفاتورة: #${inv.originalInvoiceNumber}` : `Ref Invoice: #${inv.originalInvoiceNumber}`}
                     </div>
                   )}
-                  <div className="text-xs font-bold text-slate-700 dark:text-slate-200 mt-0.5">{inv.customerName}</div>
+                  <div className="text-xs font-bold text-slate-700 dark:text-slate-200 mt-0.5 flex flex-wrap items-center gap-1.5">
+                    <span>{inv.customerName}</span>
+                    {inv.customerCode && inv.customerCode !== 'CUST-0000' && (
+                      <span dir="ltr" className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-teal-700 dark:text-teal-400">
+                        {inv.customerCode}
+                      </span>
+                    )}
+                  </div>
                   {inv.customerPhone && (
                     <div dir="ltr" className="text-[11px] font-mono text-slate-500 flex items-center gap-1 mt-0.5">
                       <Phone className="w-3 h-3 text-teal-600" />
@@ -330,9 +424,9 @@ export default function InvoicesHub() {
 
               <div className="flex items-center justify-between text-xs pt-2 border-t border-slate-100 dark:border-slate-800">
                 <div className="text-slate-500">
-                  {new Date(inv.date).toLocaleDateString(lang === 'ar' ? 'ar-SA' : 'en-GB')}
+                  {new Date(inv.date).toLocaleDateString(isAr ? 'ar-SA' : 'en-GB')}
                   <span className="mx-1.5">•</span>
-                  <span>{lang === 'ar' ? 'ضريبة:' : 'VAT:'} {formatMoney(inv.vatAmount, inv.currency, lang)}</span>
+                  <span>{PAYMENT_METHODS[inv.paymentMethod]?.[lang] || inv.paymentMethod}</span>
                 </div>
                 <div className={`font-black text-sm tabular-nums ${inv.type === 'credit_note' ? 'text-rose-600 dark:text-rose-400' : 'text-teal-700 dark:text-teal-400'}`}>
                   {inv.type === 'credit_note' ? '-' : ''}{formatMoney(inv.total, inv.currency, lang)}
@@ -346,7 +440,7 @@ export default function InvoicesHub() {
                     className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200/80 dark:border-rose-800 text-xs font-extrabold"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
-                    <span>{lang === 'ar' ? 'إنشاء مرتجع' : 'Return'}</span>
+                    <span>{isAr ? 'إنشاء مرتجع' : 'Return'}</span>
                   </button>
                 )}
                 {inv.type === 'quotation' && (
@@ -355,16 +449,16 @@ export default function InvoicesHub() {
                     className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-violet-100 dark:bg-violet-950 text-violet-700 dark:text-violet-300 text-xs font-extrabold"
                   >
                     <ArrowRightLeft className="w-3.5 h-3.5" />
-                    <span>{lang === 'ar' ? 'تحويل لفاتورة' : 'Convert'}</span>
+                    <span>{isAr ? 'تحويل لفاتورة' : 'Convert'}</span>
                   </button>
                 )}
-                {inv.status === 'overdue' && (
+                {canCollect && (
                   <button
                     onClick={() => markInvoicePaid(inv)}
                     className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 text-xs font-extrabold"
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>{lang === 'ar' ? 'تسجيل السداد' : 'Mark Paid'}</span>
+                    <span>{isAr ? 'تسجيل السداد' : 'Mark Paid'}</span>
                   </button>
                 )}
                 <button
@@ -372,7 +466,7 @@ export default function InvoicesHub() {
                   className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 text-xs font-extrabold"
                 >
                   <Printer className="w-3.5 h-3.5" />
-                  <span>{lang === 'ar' ? 'طباعة / QR' : 'Print'}</span>
+                  <span>{isAr ? 'طباعة / QR' : 'Print'}</span>
                 </button>
                 <a
                   href={buildWhatsAppInvoiceUrl(inv, company, lang)}
@@ -392,17 +486,17 @@ export default function InvoicesHub() {
       {/* Desktop Invoices Table (>= md) */}
       {filtered.length > 0 && (
         <div className="hidden md:block enterprise-card rounded-3xl p-4 sm:p-5 overflow-x-auto">
-          <table className="w-full min-w-[760px] text-start text-xs sm:text-sm">
+          <table className="w-full min-w-[820px] text-start text-xs sm:text-sm">
             <thead>
               <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
-                <th className="py-2.5 px-2 text-start whitespace-nowrap">{lang === 'ar' ? 'رقم المستند' : 'Number'}</th>
-                <th className="py-2.5 px-2 text-start whitespace-nowrap">{lang === 'ar' ? 'النوع' : 'Type'}</th>
-                <th className="py-2.5 px-2 text-start">{lang === 'ar' ? 'العميل' : 'Customer'}</th>
-                <th className="py-2.5 px-2 text-start whitespace-nowrap">{lang === 'ar' ? 'التاريخ' : 'Date'}</th>
-                <th className="py-2.5 px-2 text-end whitespace-nowrap">{lang === 'ar' ? 'الضريبة' : 'VAT'}</th>
-                <th className="py-2.5 px-2 text-end whitespace-nowrap">{lang === 'ar' ? 'الإجمالي' : 'Total'}</th>
-                <th className="py-2.5 px-2 text-center whitespace-nowrap">{lang === 'ar' ? 'الحالة' : 'Status'}</th>
-                <th className="py-2.5 px-2 text-end whitespace-nowrap">{lang === 'ar' ? 'إجراءات' : 'Actions'}</th>
+                <th className="py-2.5 px-2 text-start whitespace-nowrap">{isAr ? 'رقم المستند' : 'Number'}</th>
+                <th className="py-2.5 px-2 text-start whitespace-nowrap">{isAr ? 'النوع / الدفع' : 'Type / Pay'}</th>
+                <th className="py-2.5 px-2 text-start">{isAr ? 'العميل / الكود' : 'Customer / Code'}</th>
+                <th className="py-2.5 px-2 text-start whitespace-nowrap">{isAr ? 'التاريخ' : 'Date'}</th>
+                <th className="py-2.5 px-2 text-end whitespace-nowrap">{isAr ? 'الضريبة' : 'VAT'}</th>
+                <th className="py-2.5 px-2 text-end whitespace-nowrap">{isAr ? 'الإجمالي' : 'Total'}</th>
+                <th className="py-2.5 px-2 text-center whitespace-nowrap">{isAr ? 'الحالة' : 'Status'}</th>
+                <th className="py-2.5 px-2 text-end whitespace-nowrap">{isAr ? 'إجراءات' : 'Actions'}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -411,21 +505,32 @@ export default function InvoicesHub() {
                 const st = INVOICE_STATUS[inv.status] || INVOICE_STATUS.paid;
                 const isReturnable = inv.type === 'tax_invoice' || inv.type === 'simplified_invoice';
                 const retSummary = isReturnable ? getInvoiceReturnSummary(inv) : null;
+                const canCollect = inv.status === 'overdue' || inv.status === 'credit' || inv.status === 'partial';
                 return (
                   <tr key={inv.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                     <td className="py-3 px-2 whitespace-nowrap">
                       <div dir="ltr" className="font-mono font-extrabold text-start">{inv.number}</div>
                       {inv.originalInvoiceNumber && (
                         <div className="text-[10px] font-bold text-rose-600">
-                          {lang === 'ar' ? `مرجع: #${inv.originalInvoiceNumber}` : `Ref: #${inv.originalInvoiceNumber}`}
+                          {isAr ? `مرجع: #${inv.originalInvoiceNumber}` : `Ref: #${inv.originalInvoiceNumber}`}
                         </div>
                       )}
                     </td>
-                    <td className="py-3 px-2 whitespace-nowrap">
-                      <span className={`inline-block whitespace-nowrap px-2.5 py-1 rounded-lg text-[11px] font-extrabold ${dm.color}`}>{dm[lang]}</span>
+                    <td className="py-3 px-2 whitespace-nowrap space-y-1">
+                      <span className={`inline-block whitespace-nowrap px-2.5 py-0.5 rounded-lg text-[11px] font-extrabold ${dm.color}`}>{dm[lang]}</span>
+                      <div className="text-[10px] font-bold text-slate-400">
+                        {PAYMENT_METHODS[inv.paymentMethod]?.[lang] || inv.paymentMethod}
+                      </div>
                     </td>
                     <td className="py-3 px-2">
-                      <div className="font-bold">{inv.customerName}</div>
+                      <div className="font-bold flex items-center gap-1.5">
+                        <span>{inv.customerName}</span>
+                        {inv.customerCode && inv.customerCode !== 'CUST-0000' && (
+                          <span dir="ltr" className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-teal-700 dark:text-teal-400">
+                            {inv.customerCode}
+                          </span>
+                        )}
+                      </div>
                       {inv.customerPhone && (
                         <div dir="ltr" className="text-[11px] font-mono text-slate-500 flex items-center gap-1">
                           <Phone className="w-3 h-3 text-teal-600" />
@@ -433,7 +538,7 @@ export default function InvoicesHub() {
                         </div>
                       )}
                     </td>
-                    <td className="py-3 px-2 text-slate-500 text-xs whitespace-nowrap">{new Date(inv.date).toLocaleDateString(lang === 'ar' ? 'ar-SA' : 'en-GB')}</td>
+                    <td className="py-3 px-2 text-slate-500 text-xs whitespace-nowrap">{new Date(inv.date).toLocaleDateString(isAr ? 'ar-SA' : 'en-GB')}</td>
                     <td className="py-3 px-2 text-end tabular-nums text-slate-600 dark:text-slate-300 whitespace-nowrap">
                       {inv.type === 'credit_note' ? '-' : ''}{formatMoney(inv.vatAmount, inv.currency, lang)}
                     </td>
@@ -449,27 +554,27 @@ export default function InvoicesHub() {
                           <button
                             onClick={() => openReturnForInvoice(inv.id)}
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200/80 dark:border-rose-800 text-[11px] font-extrabold hover:bg-rose-100 whitespace-nowrap"
-                            title={lang === 'ar' ? 'إنشاء مرتجع (إشعار دائن)' : 'Create Return / Credit Note'}
+                            title={isAr ? 'إنشاء مرتجع (إشعار دائن)' : 'Create Return / Credit Note'}
                           >
                             <RotateCcw className="w-3.5 h-3.5" />
-                            <span>{lang === 'ar' ? 'إنشاء مرتجع' : 'Return'}</span>
+                            <span>{isAr ? 'إنشاء مرتجع' : 'Return'}</span>
                           </button>
                         )}
                         {inv.type === 'quotation' && (
                           <button
                             onClick={() => convertQuotationToInvoice(inv)}
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-violet-100 dark:bg-violet-950 text-violet-700 dark:text-violet-300 text-[11px] font-extrabold hover:bg-violet-200 whitespace-nowrap"
-                            title={lang === 'ar' ? 'تحويل لفاتورة ضريبية بضغطة زر' : 'Convert to Tax Invoice'}
+                            title={isAr ? 'تحويل لفاتورة ضريبية بضغطة زر' : 'Convert to Tax Invoice'}
                           >
                             <ArrowRightLeft className="w-3.5 h-3.5" />
-                            <span>{lang === 'ar' ? 'تحويل لفاتورة' : 'Convert'}</span>
+                            <span>{isAr ? 'تحويل لفاتورة' : 'Convert'}</span>
                           </button>
                         )}
-                        {inv.status === 'overdue' && (
+                        {canCollect && (
                           <button
                             onClick={() => markInvoicePaid(inv)}
                             className="p-2 rounded-xl bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300"
-                            title={lang === 'ar' ? 'تسجيل السداد' : 'Mark Paid'}
+                            title={isAr ? 'تسجيل السداد الكامل' : 'Mark Paid'}
                           >
                             <CheckCircle2 className="w-4 h-4" />
                           </button>
@@ -477,7 +582,7 @@ export default function InvoicesHub() {
                         <button
                           onClick={() => openInPrintStudio(inv.id)}
                           className="p-2 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300"
-                          title={lang === 'ar' ? 'معاينة وطباعة ZATCA QR' : 'Print / Preview'}
+                          title={isAr ? 'معاينة وطباعة ZATCA QR' : 'Print / Preview'}
                         >
                           <Printer className="w-4 h-4" />
                         </button>
@@ -500,19 +605,19 @@ export default function InvoicesHub() {
         </div>
       )}
 
-      {/* Wide Create Document Modal (Rendered via Portal directly to document.body so it spans 92vw / max 1120px on Desktop & Fullscreen on Mobile) */}
+      {/* Wide Create Document Modal (92vw / max 1140px Desktop & Fullscreen Mobile via Portal) */}
       {modalOpen &&
         createPortal(
           <div
-            dir={lang === 'ar' ? 'rtl' : 'ltr'}
-            className="fixed inset-0 z-[100] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center sm:p-5 overflow-hidden no-print"
+            dir={isAr ? 'rtl' : 'ltr'}
+            className="fixed inset-0 z-[100] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center sm:p-4 overflow-hidden no-print"
             onClick={(e) => {
               if (e.target === e.currentTarget) setModalOpen(false);
             }}
           >
             <form
               onSubmit={handleSubmit}
-              className="w-full h-full sm:h-auto sm:w-[92vw] sm:max-w-[1120px] sm:max-h-[92vh] bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 sm:rounded-3xl shadow-2xl border border-slate-200/80 dark:border-slate-800 flex flex-col overflow-hidden"
+              className="w-full h-full sm:h-auto sm:w-[92vw] sm:max-w-[1140px] sm:max-h-[94vh] bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 sm:rounded-3xl shadow-2xl border border-slate-200/80 dark:border-slate-800 flex flex-col overflow-hidden"
             >
               {/* Modal Sticky Header */}
               <div className="flex items-center justify-between px-5 sm:px-7 py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/95 shrink-0">
@@ -522,12 +627,12 @@ export default function InvoicesHub() {
                   </span>
                   <div>
                     <h2 className="text-base sm:text-xl font-black text-slate-900 dark:text-white">
-                      {lang === 'ar' ? 'إصدار مستند محاسبي جديد' : 'New Accounting Document'}
+                      {isAr ? 'إصدار مستند محاسبي جديد' : 'New Accounting Document'}
                     </h2>
                     <p className="text-[11px] sm:text-xs text-slate-500">
-                      {lang === 'ar'
-                        ? 'أدخل بيانات العميل والأصناف ليتم إصدار الفاتورة مع رمز ZATCA QR جاهزة للطباعة والواتساب'
-                        : 'Fill customer details and items to issue an official ZATCA QR document ready for print & WhatsApp'}
+                      {isAr
+                        ? 'ترقيم تسلسلي تلقائي، بيانات عميل كاملة، وطرق دفع متكاملة مع رمز ZATCA QR جاهز للطباعة والواتساب'
+                        : 'Sequential numbering, complete customer details, integrated payment methods & ZATCA QR ready for PDF/WhatsApp'}
                     </p>
                   </div>
                 </div>
@@ -542,16 +647,35 @@ export default function InvoicesHub() {
               </div>
 
               {/* Modal Scrollable Body */}
-              <div className="flex-1 overflow-y-auto px-5 sm:px-7 py-5 space-y-6">
-                {/* Document Metadata Row */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="flex-1 overflow-y-auto px-5 sm:px-7 py-5 space-y-5">
+                {/* Row 1: Invoice No (Sequential Editable), Doc Type, Date, Currency, VAT% */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
+                  <div>
+                    <label className="text-xs font-extrabold text-slate-600 dark:text-slate-300 flex items-center gap-1 mb-1.5">
+                      <Hash className="w-3.5 h-3.5 text-teal-600" />
+                      {isAr ? 'رقم الفاتورة التسلسلي' : 'Invoice No.'}
+                    </label>
+                    <input
+                      type="text"
+                      dir="ltr"
+                      required
+                      value={form.number}
+                      onChange={(e) => {
+                        setCustomNumTouched(true);
+                        setForm({ ...form, number: e.target.value });
+                      }}
+                      placeholder="INV-2026-1001"
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-teal-50/70 dark:bg-teal-950/30 border border-teal-300 dark:border-teal-800 text-sm font-mono font-black text-teal-900 dark:text-teal-200 focus:outline-none focus:ring-2 focus:ring-teal-500"
+                    />
+                  </div>
+
                   <div>
                     <label className="block text-xs font-extrabold text-slate-600 dark:text-slate-300 mb-1.5">
-                      {lang === 'ar' ? 'نوع المستند' : 'Document Type'}
+                      {isAr ? 'نوع المستند' : 'Document Type'}
                     </label>
                     <select
                       value={form.type}
-                      onChange={(e) => setForm({ ...form, type: e.target.value })}
+                      onChange={(e) => handleDocTypeChange(e.target.value)}
                       className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-teal-500"
                     >
                       {Object.entries(DOC_TYPES).map(([k, v]) => (
@@ -563,25 +687,22 @@ export default function InvoicesHub() {
                   </div>
 
                   <div>
-                    <label className="block text-xs font-extrabold text-slate-600 dark:text-slate-300 mb-1.5">
-                      {lang === 'ar' ? 'اختيار عميل مسجل' : 'Saved Customer'}
+                    <label className="text-xs font-extrabold text-slate-600 dark:text-slate-300 flex items-center gap-1 mb-1.5">
+                      <Calendar className="w-3.5 h-3.5 text-teal-600" />
+                      {isAr ? 'تاريخ الفاتورة' : 'Invoice Date'}
                     </label>
-                    <select
-                      value={form.customerId}
-                      onChange={(e) => handleSelectCustomer(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-teal-500"
-                    >
-                      {customers.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name} {c.phone ? `(${c.phone})` : ''}
-                        </option>
-                      ))}
-                    </select>
+                    <input
+                      type="date"
+                      dir="ltr"
+                      value={form.date}
+                      onChange={(e) => setForm({ ...form, date: e.target.value })}
+                      className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-mono font-bold focus:outline-none focus:ring-2 focus:ring-teal-500"
+                    />
                   </div>
 
                   <div>
                     <label className="block text-xs font-extrabold text-slate-600 dark:text-slate-300 mb-1.5">
-                      {lang === 'ar' ? 'العملة' : 'Currency'}
+                      {isAr ? 'العملة' : 'Currency'}
                     </label>
                     <select
                       value={form.currency}
@@ -590,7 +711,7 @@ export default function InvoicesHub() {
                     >
                       {CURRENCIES.map((c) => (
                         <option key={c.code} value={c.code}>
-                          {c.code} — {lang === 'ar' ? c.nameAr : c.nameEn}
+                          {c.code} — {isAr ? c.nameAr : c.nameEn}
                         </option>
                       ))}
                     </select>
@@ -598,7 +719,7 @@ export default function InvoicesHub() {
 
                   <div>
                     <label className="block text-xs font-extrabold text-slate-600 dark:text-slate-300 mb-1.5">
-                      {lang === 'ar' ? 'نسبة الضريبة (%)' : 'VAT Rate (%)'}
+                      {isAr ? 'نسبة الضريبة (%)' : 'VAT Rate (%)'}
                     </label>
                     <input
                       type="number"
@@ -607,64 +728,139 @@ export default function InvoicesHub() {
                       step="0.5"
                       value={form.vatRate}
                       onChange={(e) => setForm({ ...form, vatRate: Number(e.target.value) })}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-teal-500"
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-mono font-bold focus:outline-none focus:ring-2 focus:ring-teal-500"
                     />
                   </div>
                 </div>
 
-                {/* Direct Customer Name, Customer Phone & Customer VAT */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 p-4 rounded-2xl bg-teal-50/70 dark:bg-teal-950/25 border border-teal-200/80 dark:border-teal-900">
-                  <div>
-                    <label className="text-xs font-extrabold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 mb-1.5">
+                {/* Row 2: Complete Customer Profile Card (Saved Picker + Name, Code, Phone, VAT, Detailed Address, Postal Code) */}
+                <div className="p-4 rounded-2xl bg-teal-50/70 dark:bg-teal-950/25 border border-teal-200/80 dark:border-teal-900 space-y-3.5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-teal-200/60 dark:border-teal-900/80">
+                    <span className="text-xs font-black text-teal-900 dark:text-teal-200 flex items-center gap-1.5">
                       <User className="w-4 h-4 text-teal-600" />
-                      {lang === 'ar' ? 'اسم العميل' : 'Customer Name'}
-                    </label>
-                    <input
-                      type="text"
-                      value={form.customerName}
-                      onChange={(e) => setForm({ ...form, customerName: e.target.value })}
-                      placeholder={lang === 'ar' ? 'أدخل اسم العميل أو المؤسسة...' : 'Enter customer name...'}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-teal-500"
-                    />
+                      {isAr ? 'بيانات العميل الكاملة (تظهر تلقائياً في الفاتورة المطبوعة وملف PDF)' : 'Complete Customer Details (Printed on Invoice & PDF)'}
+                    </span>
+                    <select
+                      value={form.customerId}
+                      onChange={(e) => handleSelectCustomer(e.target.value)}
+                      className="sm:w-72 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-teal-300/80 dark:border-teal-800 text-xs font-extrabold"
+                    >
+                      {customers.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.code ? `[${c.code}] ` : ''}{c.name} {c.phone ? `(${c.phone})` : ''}
+                        </option>
+                      ))}
+                    </select>
                   </div>
-                  <div>
-                    <label className="text-xs font-extrabold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 mb-1.5">
-                      <Phone className="w-4 h-4 text-teal-600" />
-                      {lang === 'ar' ? 'رقم هاتف العميل (للإظهار وواتساب)' : 'Customer Phone (Print & WhatsApp)'}
-                    </label>
-                    <input
-                      type="tel"
-                      dir="ltr"
-                      value={form.customerPhone}
-                      onChange={(e) => setForm({ ...form, customerPhone: e.target.value })}
-                      placeholder="+966 5X XXX XXXX"
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm font-mono font-bold focus:outline-none focus:ring-2 focus:ring-teal-500"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-extrabold text-slate-700 dark:text-slate-200 mb-1.5">
-                      {lang === 'ar' ? 'الرقم الضريبي للعميل (اختياري)' : 'Customer VAT (Optional)'}
-                    </label>
-                    <input
-                      type="text"
-                      dir="ltr"
-                      value={form.customerVat}
-                      onChange={(e) => setForm({ ...form, customerVat: e.target.value })}
-                      placeholder="310..."
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-teal-500"
-                    />
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div>
+                      <label className="text-[11px] font-extrabold text-slate-700 dark:text-slate-200 flex items-center gap-1 mb-1">
+                        <User className="w-3.5 h-3.5 text-teal-600" />
+                        {isAr ? 'اسم العميل / المنشأة' : 'Customer Name'}
+                      </label>
+                      <input
+                        type="text"
+                        value={form.customerName}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setForm((prev) => ({
+                            ...prev,
+                            customerName: val,
+                            customerCode:
+                              val.trim() && prev.customerId === 'c-walkin' && prev.customerCode === 'CUST-0000'
+                                ? getNextPartyCode('customer')
+                                : prev.customerCode,
+                          }));
+                        }}
+                        placeholder={isAr ? 'أدخل اسم العميل أو المؤسسة...' : 'Enter customer name...'}
+                        className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-bold focus:outline-none focus:ring-2 focus:ring-teal-500"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="text-[11px] font-extrabold text-slate-700 dark:text-slate-200 flex items-center gap-1 mb-1">
+                        <Hash className="w-3.5 h-3.5 text-teal-600" />
+                        {isAr ? 'كود العميل (Customer Code)' : 'Customer Code'}
+                      </label>
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={form.customerCode}
+                        onChange={(e) => setForm({ ...form, customerCode: e.target.value })}
+                        placeholder="CUST-0001"
+                        className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-mono font-bold text-teal-800 dark:text-teal-300"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="text-[11px] font-extrabold text-slate-700 dark:text-slate-200 flex items-center gap-1 mb-1">
+                        <Phone className="w-3.5 h-3.5 text-teal-600" />
+                        {isAr ? 'رقم هاتف العميل' : 'Customer Phone'}
+                      </label>
+                      <input
+                        type="tel"
+                        dir="ltr"
+                        value={form.customerPhone}
+                        onChange={(e) => setForm({ ...form, customerPhone: e.target.value })}
+                        placeholder="+966 5X XXX XXXX"
+                        className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-mono font-bold"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-extrabold text-slate-700 dark:text-slate-200 mb-1">
+                        {isAr ? 'الرقم الضريبي للعميل (اختياري)' : 'Customer VAT (Optional)'}
+                      </label>
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={form.customerVat}
+                        onChange={(e) => setForm({ ...form, customerVat: e.target.value })}
+                        placeholder="310..."
+                        className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-mono"
+                      />
+                    </div>
+
+                    <div className="sm:col-span-2 lg:col-span-3">
+                      <label className="text-[11px] font-extrabold text-slate-700 dark:text-slate-200 flex items-center gap-1 mb-1">
+                        <MapPin className="w-3.5 h-3.5 text-teal-600" />
+                        {isAr ? 'عنوان العميل بالتفصيل (المدينة، الحي، الشارع، رقم المبنى)' : 'Detailed Customer Address'}
+                      </label>
+                      <input
+                        type="text"
+                        value={form.customerAddress}
+                        onChange={(e) => setForm({ ...form, customerAddress: e.target.value })}
+                        placeholder={isAr ? 'مثال: الرياض، حي العليا، طريق الملك فهد، مبنى 15' : 'City, District, Street, Building'}
+                        className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-bold"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-extrabold text-slate-700 dark:text-slate-200 mb-1">
+                        {isAr ? 'الرمز البريدي (Postal Code)' : 'Postal Code'}
+                      </label>
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={form.customerPostalCode}
+                        onChange={(e) => setForm({ ...form, customerPostalCode: e.target.value })}
+                        placeholder="12214"
+                        className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-mono font-bold"
+                      />
+                    </div>
                   </div>
                 </div>
 
-                {/* Line Items — Clean Single-Row Horizontal Responsive Table (ZERO Duplicate Product Name!) */}
+                {/* Row 3: Line Items — Clean Single-Row Horizontal Responsive Table */}
                 <div className="space-y-3" ref={dropdownContainerRef}>
                   <div className="flex items-center justify-between gap-2">
                     <div>
                       <h3 className="text-sm font-black text-slate-900 dark:text-white">
-                        {lang === 'ar' ? 'الأصناف والخدمات' : 'Items & Services'}
+                        {isAr ? 'الأصناف والخدمات' : 'Items & Services'}
                       </h3>
                       <p className="text-[11px] text-slate-500">
-                        {lang === 'ar'
+                        {isAr
                           ? 'اكتب اسم الصنف أو اختره مباشرة من المخزون في نفس الخانة، وسيُحسب الإجمالي تلقائياً'
                           : 'Type any item/service or pick directly from inventory in the same box — totals auto-calculate'}
                       </p>
@@ -675,23 +871,21 @@ export default function InvoicesHub() {
                       className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-50 hover:bg-teal-100 dark:bg-teal-950/60 dark:hover:bg-teal-900 text-teal-700 dark:text-teal-300 text-xs font-extrabold border border-teal-200/80 dark:border-teal-800 transition"
                     >
                       <Plus className="w-4 h-4" />
-                      <span>{lang === 'ar' ? 'إضافة صنف' : 'Add Item'}</span>
+                      <span>{isAr ? 'إضافة صنف' : 'Add Item'}</span>
                     </button>
                   </div>
 
                   <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 overflow-visible">
-                    {/* Desktop Column Header Row */}
                     <div className="hidden md:grid md:grid-cols-12 gap-3 px-4 py-2.5 bg-slate-100 dark:bg-slate-800/90 border-b border-slate-200 dark:border-slate-700 text-xs font-extrabold text-slate-600 dark:text-slate-300 rounded-t-2xl">
                       <div className="col-span-5">
-                        {lang === 'ar' ? 'اسم الصنف / البحث أو الاختيار من المخزون' : 'Item / Search or Pick from Inventory'}
+                        {isAr ? 'اسم الصنف / البحث أو الاختيار من المخزون' : 'Item / Search or Pick from Inventory'}
                       </div>
-                      <div className="col-span-2 text-center">{lang === 'ar' ? 'الكمية' : 'Qty'}</div>
-                      <div className="col-span-2 text-center">{lang === 'ar' ? 'سعر الوحدة' : 'Unit Price'}</div>
-                      <div className="col-span-2 text-end">{lang === 'ar' ? 'الإجمالي' : 'Line Total'}</div>
-                      <div className="col-span-1 text-center">{lang === 'ar' ? 'حذف' : 'Del'}</div>
+                      <div className="col-span-2 text-center">{isAr ? 'الكمية' : 'Qty'}</div>
+                      <div className="col-span-2 text-center">{isAr ? 'سعر الوحدة' : 'Unit Price'}</div>
+                      <div className="col-span-2 text-end">{isAr ? 'الإجمالي' : 'Line Total'}</div>
+                      <div className="col-span-1 text-center">{isAr ? 'حذف' : 'Del'}</div>
                     </div>
 
-                    {/* Rows */}
                     <div className="divide-y divide-slate-200/80 dark:divide-slate-700/80">
                       {form.items.map((it, idx) => {
                         const lineTotal = Math.max(0, Number(it.qty || 0) * Number(it.price || 0) - Number(it.discount || 0));
@@ -703,10 +897,9 @@ export default function InvoicesHub() {
                             key={idx}
                             className="grid grid-cols-12 gap-2.5 sm:gap-3 p-3 sm:px-4 sm:py-3 items-center"
                           >
-                            {/* Single Unified Item Input + Inline Searchable Inventory Picker */}
                             <div className="col-span-12 md:col-span-5 relative">
                               <label className="md:hidden block text-[11px] font-bold text-slate-500 mb-1">
-                                {lang === 'ar' ? 'اسم الصنف / البحث من المخزون' : 'Item / Search Inventory'}
+                                {isAr ? 'اسم الصنف / البحث من المخزون' : 'Item / Search Inventory'}
                               </label>
                               <div className="relative flex items-center">
                                 <input
@@ -726,10 +919,10 @@ export default function InvoicesHub() {
                                   }}
                                   placeholder={
                                     products.length > 0
-                                      ? lang === 'ar'
+                                      ? isAr
                                         ? 'اكتب اسم الصنف أو اختر من المخزون...'
                                         : 'Type item name or pick from catalog...'
-                                      : lang === 'ar'
+                                      : isAr
                                       ? 'اكتب اسم الصنف أو الخدمة *'
                                       : 'Enter item or service name *'
                                   }
@@ -741,7 +934,7 @@ export default function InvoicesHub() {
                                   <button
                                     type="button"
                                     onClick={() => setOpenDropdownIdx(isDropOpen ? null : idx)}
-                                    title={lang === 'ar' ? 'عرض أصناف المخزون' : 'Browse inventory'}
+                                    title={isAr ? 'عرض أصناف المخزون' : 'Browse inventory'}
                                     className="absolute end-1.5 p-1.5 rounded-lg text-slate-400 hover:text-teal-600 hover:bg-teal-50 dark:hover:bg-teal-950/50 transition"
                                   >
                                     <ChevronDown className={`w-4 h-4 transition-transform ${isDropOpen ? 'rotate-180 text-teal-600' : ''}`} />
@@ -749,14 +942,13 @@ export default function InvoicesHub() {
                                 )}
                               </div>
 
-                              {/* Floating Searchable Inventory Suggestions */}
                               {isDropOpen && (
                                 <div className="absolute z-40 top-full inset-x-0 mt-1.5 max-h-56 overflow-y-auto rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl divide-y divide-slate-100 dark:divide-slate-800">
                                   {matchedProducts.length === 0 ? (
                                     <div className="px-3.5 py-3 text-xs text-slate-400 flex items-center gap-2">
                                       <Search className="w-3.5 h-3.5" />
                                       <span>
-                                        {lang === 'ar'
+                                        {isAr
                                           ? 'لا يوجد صنف مطابق — سيُضاف كبند مخصص'
                                           : 'No catalog match — will be saved as custom item'}
                                       </span>
@@ -780,10 +972,12 @@ export default function InvoicesHub() {
                                       >
                                         <div className="min-w-0">
                                           <div className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
-                                            {lang === 'ar' ? p.nameAr : p.nameEn || p.nameAr}
+                                            {isAr ? p.nameAr : p.nameEn || p.nameAr}
                                           </div>
                                           {p.sku && (
-                                            <div className="text-[10px] font-mono text-slate-400">SKU: {p.sku}</div>
+                                            <div className="text-[10px] font-mono text-slate-400">
+                                              SKU: {p.sku} {p.unit ? `• ${p.unit}` : ''}
+                                            </div>
                                           )}
                                         </div>
                                         <span className="text-xs font-black font-mono text-teal-700 dark:text-teal-400 shrink-0">
@@ -796,10 +990,9 @@ export default function InvoicesHub() {
                               )}
                             </div>
 
-                            {/* Quantity */}
                             <div className="col-span-4 md:col-span-2">
                               <label className="md:hidden block text-[11px] font-bold text-slate-500 mb-1">
-                                {lang === 'ar' ? 'الكمية' : 'Qty'}
+                                {isAr ? 'الكمية' : 'Qty'}
                               </label>
                               <input
                                 type="number"
@@ -811,10 +1004,9 @@ export default function InvoicesHub() {
                               />
                             </div>
 
-                            {/* Unit Price */}
                             <div className="col-span-4 md:col-span-2">
                               <label className="md:hidden block text-[11px] font-bold text-slate-500 mb-1">
-                                {lang === 'ar' ? 'سعر الوحدة' : 'Unit Price'}
+                                {isAr ? 'سعر الوحدة' : 'Unit Price'}
                               </label>
                               <input
                                 type="number"
@@ -826,22 +1018,20 @@ export default function InvoicesHub() {
                               />
                             </div>
 
-                            {/* Auto-Calculated Line Total */}
                             <div className="col-span-3 md:col-span-2 text-end">
                               <label className="md:hidden block text-[11px] font-bold text-slate-500 mb-1">
-                                {lang === 'ar' ? 'الإجمالي' : 'Total'}
+                                {isAr ? 'الإجمالي' : 'Total'}
                               </label>
                               <div className="px-3 py-2.5 rounded-xl bg-teal-50/70 dark:bg-teal-950/40 border border-teal-200/70 dark:border-teal-900 text-sm font-black text-teal-800 dark:text-teal-300 font-mono tabular-nums truncate">
                                 {formatMoney(lineTotal, form.currency, lang)}
                               </div>
                             </div>
 
-                            {/* Delete Line Button */}
                             <div className="col-span-1 flex justify-center pt-5 md:pt-0">
                               <button
                                 type="button"
                                 onClick={() => removeLine(idx)}
-                                title={lang === 'ar' ? 'حذف الصنف' : 'Remove item'}
+                                title={isAr ? 'حذف الصنف' : 'Remove item'}
                                 className="p-2.5 rounded-xl text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition"
                               >
                                 <Trash2 className="w-4 h-4" />
@@ -854,73 +1044,116 @@ export default function InvoicesHub() {
                   </div>
                 </div>
 
-                {/* Payment, Overall Discount, Notes + Grand Summary */}
+                {/* Row 4: Integrated Payment Methods (Cash/Card/Transfer/Credit) + Optional Partial Payment + Notes + Summary */}
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start pt-4 border-t border-slate-200 dark:border-slate-800">
-                  <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div className="lg:col-span-7 space-y-3.5">
                     <div>
-                      <label className="block text-xs font-extrabold text-slate-600 dark:text-slate-300 mb-1.5">
-                        {lang === 'ar' ? 'طريقة الدفع' : 'Payment Method'}
+                      <label className="block text-xs font-extrabold text-slate-600 dark:text-slate-300 mb-2">
+                        {isAr ? 'طريقة الدفع المتكاملة (Payment Method)' : 'Payment Method'}
                       </label>
-                      <select
-                        value={form.paymentMethod}
-                        onChange={(e) => setForm({ ...form, paymentMethod: e.target.value })}
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-bold"
-                      >
-                        {Object.entries(PAYMENT_METHODS).map(([k, v]) => (
-                          <option key={k} value={k}>
-                            {v[lang]}
-                          </option>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        {PAYMENT_OPTIONS.map(({ id, icon: Icon, ar, en }) => (
+                          <button
+                            key={id}
+                            type="button"
+                            onClick={() => setForm({ ...form, paymentMethod: id, paidAmount: id === 'credit' ? form.paidAmount : '' })}
+                            className={`flex flex-col items-center justify-center gap-1 p-2.5 rounded-xl border-2 text-[11px] font-extrabold transition ${
+                              form.paymentMethod === id
+                                ? id === 'credit'
+                                  ? 'border-amber-500 bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-200 shadow-xs'
+                                  : 'border-teal-600 bg-teal-50 dark:bg-teal-950/50 text-teal-800 dark:text-teal-200 shadow-xs'
+                                : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-slate-300'
+                            }`}
+                          >
+                            <Icon className="w-4 h-4" />
+                            <span className="text-center leading-tight">{isAr ? ar : en}</span>
+                          </button>
                         ))}
-                      </select>
+                      </div>
                     </div>
 
-                    <div>
-                      <label className="block text-xs font-extrabold text-slate-600 dark:text-slate-300 mb-1.5">
-                        {lang === 'ar' ? 'خصم إضافي على الفاتورة (اختياري)' : 'Invoice Discount (Optional)'}
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        step="0.01"
-                        value={form.discountTotal}
-                        onChange={(e) => setForm({ ...form, discountTotal: Number(e.target.value) || 0 })}
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-mono font-bold"
-                      />
-                    </div>
+                    {form.paymentMethod === 'credit' && (
+                      <div className="p-3.5 rounded-2xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+                        <div>
+                          <label className="block text-[11px] font-black text-amber-900 dark:text-amber-300 mb-1">
+                            {isAr ? 'دفعة مقدمة / مدفوع جزئياً (اتركه 0 للآجل الكامل)' : 'Partial Upfront Paid (0 for full credit)'}
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            max={grandTotal}
+                            step="0.01"
+                            value={form.paidAmount}
+                            onChange={(e) => setForm({ ...form, paidAmount: e.target.value })}
+                            placeholder="0.00"
+                            className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 text-sm font-mono font-bold"
+                          />
+                        </div>
+                        <div className="text-xs space-y-0.5">
+                          <div className="font-extrabold text-amber-900 dark:text-amber-200">
+                            {isAr ? 'سيُضاف تلقائياً لمديونية العميل في CRM:' : 'Added to customer CRM balance:'}
+                          </div>
+                          <div className="font-mono font-black text-base text-rose-700 dark:text-rose-400">
+                            {formatMoney(creditRemaining, form.currency, lang)}
+                          </div>
+                        </div>
+                      </div>
+                    )}
 
-                    <div className="sm:col-span-2">
-                      <label className="block text-xs font-extrabold text-slate-600 dark:text-slate-300 mb-1.5">
-                        {lang === 'ar' ? 'ملاحظات المستند (اختياري)' : 'Document Notes (Optional)'}
-                      </label>
-                      <input
-                        type="text"
-                        value={form.notes}
-                        onChange={(e) => setForm({ ...form, notes: e.target.value })}
-                        placeholder={lang === 'ar' ? 'ملاحظات إضافية تظهر على الفاتورة...' : 'Optional notes displayed on invoice...'}
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm"
-                      />
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block text-xs font-extrabold text-slate-600 dark:text-slate-300 mb-1">
+                          {isAr ? 'خصم إضافي (اختياري)' : 'Discount'}
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          step="0.01"
+                          value={form.discountTotal}
+                          onChange={(e) => setForm({ ...form, discountTotal: Number(e.target.value) || 0 })}
+                          className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-mono font-bold"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="block text-xs font-extrabold text-slate-600 dark:text-slate-300 mb-1">
+                          {isAr ? 'ملاحظات المستند (اختياري)' : 'Document Notes (Optional)'}
+                        </label>
+                        <input
+                          type="text"
+                          value={form.notes}
+                          onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                          placeholder={isAr ? 'ملاحظات إضافية تظهر على الفاتورة...' : 'Optional notes displayed on invoice...'}
+                          className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm"
+                        />
+                      </div>
                     </div>
                   </div>
 
                   <div className="lg:col-span-5 p-5 rounded-2xl bg-slate-900 text-white space-y-2 text-sm shadow-lg">
                     <div className="flex justify-between text-slate-300">
-                      <span>{lang === 'ar' ? 'المجموع قبل الضريبة:' : 'Subtotal:'}</span>
+                      <span>{isAr ? 'المجموع قبل الضريبة:' : 'Subtotal:'}</span>
                       <span className="font-mono font-bold tabular-nums">{formatMoney(netSub, form.currency, lang)}</span>
                     </div>
                     {Number(form.discountTotal || 0) > 0 && (
                       <div className="flex justify-between text-rose-300 text-xs">
-                        <span>{lang === 'ar' ? 'الخصم الإضافي:' : 'Discount:'}</span>
+                        <span>{isAr ? 'الخصم الإضافي:' : 'Discount:'}</span>
                         <span className="font-mono font-bold tabular-nums">-{formatMoney(form.discountTotal, form.currency, lang)}</span>
                       </div>
                     )}
                     <div className="flex justify-between text-slate-300">
-                      <span>{lang === 'ar' ? `الضريبة (${form.vatRate}%):` : `VAT (${form.vatRate}%):`}</span>
+                      <span>{isAr ? `الضريبة (${form.vatRate}%):` : `VAT (${form.vatRate}%):`}</span>
                       <span className="font-mono font-bold tabular-nums">{formatMoney(vatAmt, form.currency, lang)}</span>
                     </div>
                     <div className="flex justify-between pt-3 border-t border-slate-700 text-base font-black text-amber-300">
-                      <span>{lang === 'ar' ? 'الإجمالي النهائي:' : 'Grand Total:'}</span>
+                      <span>{isAr ? 'الإجمالي النهائي:' : 'Grand Total:'}</span>
                       <span className="font-mono tabular-nums">{formatMoney(grandTotal, form.currency, lang)}</span>
                     </div>
+                    {form.paymentMethod === 'credit' && (
+                      <div className="flex justify-between pt-1.5 border-t border-slate-800 text-xs text-rose-300 font-bold">
+                        <span>{isAr ? 'المتبقي (ذمم آجلة):' : 'Remaining Credit Due:'}</span>
+                        <span className="font-mono">{formatMoney(creditRemaining, form.currency, lang)}</span>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -932,13 +1165,13 @@ export default function InvoicesHub() {
                   onClick={() => setModalOpen(false)}
                   className="px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 transition"
                 >
-                  {lang === 'ar' ? 'إلغاء' : 'Cancel'}
+                  {isAr ? 'إلغاء' : 'Cancel'}
                 </button>
                 <button
                   type="submit"
                   className="px-7 py-2.5 rounded-2xl bg-gradient-to-r from-teal-600 to-emerald-600 hover:brightness-105 text-white font-black text-xs sm:text-sm shadow-md transition"
                 >
-                  {lang === 'ar' ? 'حفظ وإصدار مع ZATCA QR' : 'Issue with ZATCA QR'}
+                  {isAr ? 'حفظ وإصدار مع ZATCA QR' : 'Issue with ZATCA QR'}
                 </button>
               </div>
             </form>

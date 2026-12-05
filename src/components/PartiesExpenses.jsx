@@ -1,7 +1,32 @@
 import React, { useState } from 'react';
-import { Users, Truck, Receipt, ArrowDownCircle, ArrowUpCircle, Plus } from 'lucide-react';
+import {
+  Users,
+  Truck,
+  Receipt,
+  ArrowDownCircle,
+  ArrowUpCircle,
+  Plus,
+  Pencil,
+  X,
+  Phone,
+  MapPin,
+  Hash,
+  Mail,
+} from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { formatMoney } from '../utils/exportUtils';
+
+const EMPTY_PARTY = {
+  id: '',
+  code: '',
+  name: '',
+  phone: '',
+  vatNumber: '',
+  address: '',
+  postalCode: '',
+  email: '',
+  balance: 0,
+};
 
 export default function PartiesExpenses() {
   const {
@@ -11,21 +36,70 @@ export default function PartiesExpenses() {
     expenses,
     vouchers,
     company,
+    getNextPartyCode,
     saveParty,
     saveExpense,
     recordVoucher,
   } = useApp();
 
+  const isAr = lang === 'ar';
   const [tab, setTab] = useState('customers'); // customers | suppliers | expenses | vouchers
-  const [partyForm, setPartyForm] = useState({ name: '', phone: '', vatNumber: '', balance: 0 });
-  const [expForm, setExpForm] = useState({ supplierName: '', category: 'مشتريات مخزون', subtotal: '', vatRate: company.defaultVatRate ?? 15, notes: '' });
-  const [voucherForm, setVoucherForm] = useState({ type: 'receipt', partyType: 'customer', partyId: customers[1]?.id || '', amount: '', method: 'transfer', notes: '' });
+  const [partyForm, setPartyForm] = useState(EMPTY_PARTY);
+  const [expForm, setExpForm] = useState({
+    supplierName: '',
+    category: 'مشتريات مخزون',
+    subtotal: '',
+    vatRate: company.defaultVatRate ?? 15,
+    notes: '',
+  });
+  const [voucherForm, setVoucherForm] = useState({
+    type: 'receipt',
+    partyType: 'customer',
+    partyId: customers[1]?.id || customers[0]?.id || '',
+    amount: '',
+    method: 'transfer',
+    notes: '',
+  });
 
-  const handleAddParty = async (e, type) => {
+  const isEditingParty = Boolean(partyForm.id);
+  const activePartyType = tab === 'suppliers' ? 'supplier' : 'customer';
+
+  const handleSaveParty = async (e) => {
     e.preventDefault();
     if (!partyForm.name.trim()) return;
-    await saveParty(type, partyForm);
-    setPartyForm({ name: '', phone: '', vatNumber: '', balance: 0 });
+    await saveParty(activePartyType, {
+      ...partyForm,
+      code: partyForm.code.trim() || getNextPartyCode(activePartyType),
+      name: partyForm.name.trim(),
+    });
+    setPartyForm(EMPTY_PARTY);
+  };
+
+  const handleStartEditParty = (p) => {
+    setPartyForm({
+      id: p.id,
+      code: p.code || '',
+      name: p.name || '',
+      phone: p.phone || '',
+      vatNumber: p.vatNumber || '',
+      address: p.address || '',
+      postalCode: p.postalCode || '',
+      email: p.email || '',
+      balance: Number(p.balance || 0),
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleQuickCollect = (party) => {
+    setVoucherForm({
+      type: tab === 'suppliers' ? 'payment' : 'receipt',
+      partyType: tab === 'suppliers' ? 'supplier' : 'customer',
+      partyId: party.id,
+      amount: String(Number(party.balance || 0)),
+      method: 'transfer',
+      notes: isAr ? `سداد رصيد حساب ${party.name}` : `Settlement for ${party.name}`,
+    });
+    setTab('vouchers');
   };
 
   const handleAddExpense = async (e) => {
@@ -41,7 +115,13 @@ export default function PartiesExpenses() {
       total: Number((sub + vat).toFixed(2)),
       notes: expForm.notes,
     });
-    setExpForm({ supplierName: '', category: 'مشتريات مخزون', subtotal: '', vatRate: company.defaultVatRate ?? 15, notes: '' });
+    setExpForm({
+      supplierName: '',
+      category: 'مشتريات مخزون',
+      subtotal: '',
+      vatRate: company.defaultVatRate ?? 15,
+      notes: '',
+    });
   };
 
   const handleAddVoucher = async (e) => {
@@ -58,15 +138,33 @@ export default function PartiesExpenses() {
     setVoucherForm((prev) => ({ ...prev, amount: '', notes: '' }));
   };
 
+  const totalCustomerDebt = customers.reduce((s, c) => s + Number(c.balance || 0), 0);
+
   return (
     <div className="space-y-6 animate-slide-up">
-      <div>
-        <h1 className="text-2xl font-black text-slate-900 dark:text-white flex items-center gap-2.5">
-          <span className="w-10 h-10 rounded-2xl bg-gradient-to-br from-emerald-600 to-teal-600 text-white flex items-center justify-center shadow-md">
-            <Users className="w-5 h-5" />
-          </span>
-          {lang === 'ar' ? 'العملاء والموردون والمشتريات وسندات القبض والصرف' : 'Customers, Suppliers, Purchases & Vouchers'}
-        </h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-black text-slate-900 dark:text-white flex items-center gap-2.5">
+            <span className="w-10 h-10 rounded-2xl bg-gradient-to-br from-emerald-600 to-teal-600 text-white flex items-center justify-center shadow-md">
+              <Users className="w-5 h-5" />
+            </span>
+            {isAr ? 'العملاء والموردون والمشتريات وسندات القبض والصرف' : 'Customers, Suppliers, Purchases & Vouchers'}
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-500 mt-1">
+            {isAr
+              ? 'ملف عميل ومورد متكامل (الكود، الهاتف، الرقم الضريبي، العنوان التفصيلي، والرمز البريدي) مع تحديث فوري لأرصدة المديونيات الآجلة.'
+              : 'Complete Customer & Supplier CRM (Code, Phone, VAT, Detailed Address, Postal Code) with live credit receivables.'}
+          </p>
+        </div>
+
+        {totalCustomerDebt > 0 && (
+          <div className="px-4 py-2.5 rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-900 text-xs">
+            <span className="text-slate-500 font-bold block">{isAr ? 'إجمالي ذمم العملاء الآجلة:' : 'Total Customer Receivables:'}</span>
+            <span className="text-base font-black font-mono text-rose-700 dark:text-rose-400">
+              {formatMoney(totalCustomerDebt, company.defaultCurrency, lang)}
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Sub-Tabs */}
@@ -79,75 +177,244 @@ export default function PartiesExpenses() {
         ].map(({ id, icon: Icon, ar, en }) => (
           <button
             key={id}
-            onClick={() => setTab(id)}
+            onClick={() => {
+              setTab(id);
+              setPartyForm(EMPTY_PARTY);
+            }}
             className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold transition ${
               tab === id ? 'bg-teal-600 text-white shadow-md' : 'enterprise-card text-slate-700 dark:text-slate-200'
             }`}
           >
             <Icon className="w-4 h-4" />
-            <span>{lang === 'ar' ? ar : en}</span>
+            <span>{isAr ? ar : en}</span>
           </button>
         ))}
       </div>
 
-      {/* CUSTOMERS / SUPPLIERS */}
+      {/* CUSTOMERS / SUPPLIERS FULL PROFILE FORM & CARDS */}
       {(tab === 'customers' || tab === 'suppliers') && (
         <div className="space-y-5">
-          <form
-            onSubmit={(e) => handleAddParty(e, tab === 'suppliers' ? 'supplier' : 'customer')}
-            className="enterprise-card rounded-3xl p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3"
-          >
-            <input
-              required
-              placeholder={tab === 'suppliers' ? (lang === 'ar' ? 'اسم المورد *' : 'Supplier Name *') : lang === 'ar' ? 'اسم العميل / المنشأة *' : 'Customer Name *'}
-              value={partyForm.name}
-              onChange={(e) => setPartyForm({ ...partyForm, name: e.target.value })}
-              className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold"
-            />
-            <input
-              placeholder={lang === 'ar' ? 'رقم الجوال / الهاتف' : 'Phone'}
-              value={partyForm.phone}
-              onChange={(e) => setPartyForm({ ...partyForm, phone: e.target.value })}
-              className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs"
-            />
-            <input
-              placeholder={lang === 'ar' ? 'الرقم الضريبي (15 رقم)' : 'VAT Number'}
-              value={partyForm.vatNumber}
-              onChange={(e) => setPartyForm({ ...partyForm, vatNumber: e.target.value })}
-              className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono"
-            />
-            <input
-              type="number"
-              placeholder={lang === 'ar' ? 'رصيد افتتاحي' : 'Opening Balance'}
-              value={partyForm.balance}
-              onChange={(e) => setPartyForm({ ...partyForm, balance: e.target.value })}
-              className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs"
-            />
-            <button type="submit" className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-teal-600 text-white font-extrabold text-xs">
-              <Plus className="w-4 h-4" />
-              <span>{lang === 'ar' ? 'حفظ' : 'Save'}</span>
-            </button>
+          <form onSubmit={handleSaveParty} className="enterprise-card rounded-3xl p-5 sm:p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+              <h2 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
+                {isEditingParty ? <Pencil className="w-4 h-4 text-amber-500" /> : <Plus className="w-4 h-4 text-teal-600" />}
+                {isEditingParty
+                  ? isAr
+                    ? `تعديل بطاقة ${tab === 'suppliers' ? 'المورد' : 'العميل'} (${partyForm.code || partyForm.name})`
+                    : `Edit ${tab === 'suppliers' ? 'Supplier' : 'Customer'}`
+                  : tab === 'suppliers'
+                  ? isAr
+                    ? 'إضافة بطاقة مورد جديدة'
+                    : 'Add New Supplier Card'
+                  : isAr
+                  ? 'إضافة بطاقة عميل جديدة (بكود تلقائي وعنوان ورمز بريدي)'
+                  : 'Add New Customer Card (Auto Code, Address & Postal Code)'}
+              </h2>
+              {isEditingParty && (
+                <button
+                  type="button"
+                  onClick={() => setPartyForm(EMPTY_PARTY)}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold text-slate-600 dark:text-slate-300"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>{isAr ? 'إلغاء التعديل' : 'Cancel Edit'}</span>
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+              <div>
+                <label className="block text-[11px] font-extrabold text-slate-500 mb-1">
+                  {tab === 'suppliers' ? (isAr ? 'اسم المورد *' : 'Supplier Name *') : isAr ? 'اسم العميل / المنشأة *' : 'Customer Name *'}
+                </label>
+                <input
+                  required
+                  placeholder={isAr ? 'مثال: شركة الرواد للتجارة' : 'Customer / Company Name'}
+                  value={partyForm.name}
+                  onChange={(e) => setPartyForm({ ...partyForm, name: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-bold"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-extrabold text-slate-500 mb-1">
+                  {tab === 'suppliers' ? (isAr ? 'كود المورد (تلقائي)' : 'Supplier Code') : isAr ? 'كود العميل (تلقائي)' : 'Customer Code'}
+                </label>
+                <input
+                  dir="ltr"
+                  placeholder={getNextPartyCode(activePartyType)}
+                  value={partyForm.code}
+                  onChange={(e) => setPartyForm({ ...partyForm, code: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-mono font-bold"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-extrabold text-slate-500 mb-1">
+                  {isAr ? 'رقم الجوال / الهاتف' : 'Phone Number'}
+                </label>
+                <input
+                  dir="ltr"
+                  type="tel"
+                  placeholder="+966 5X XXX XXXX"
+                  value={partyForm.phone}
+                  onChange={(e) => setPartyForm({ ...partyForm, phone: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-mono font-bold"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-extrabold text-slate-500 mb-1">
+                  {isAr ? 'الرقم الضريبي (15 رقم)' : 'VAT Registration No.'}
+                </label>
+                <input
+                  dir="ltr"
+                  placeholder="310XXXXXXXXX003"
+                  value={partyForm.vatNumber}
+                  onChange={(e) => setPartyForm({ ...partyForm, vatNumber: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-mono"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-[11px] font-extrabold text-slate-500 mb-1">
+                  {isAr ? 'عنوان العميل بالتفصيل (المدينة، الحي، الشارع، المبنى)' : 'Detailed Address (City, District, Street)'}
+                </label>
+                <input
+                  placeholder={isAr ? 'مثال: الرياض، حي العليا، طريق الملك فهد، مبنى 42' : 'City, District, Street, Building'}
+                  value={partyForm.address}
+                  onChange={(e) => setPartyForm({ ...partyForm, address: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-bold"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-extrabold text-slate-500 mb-1">
+                  {isAr ? 'الرمز البريدي (Postal Code)' : 'Postal Code'}
+                </label>
+                <input
+                  dir="ltr"
+                  placeholder="12214"
+                  value={partyForm.postalCode}
+                  onChange={(e) => setPartyForm({ ...partyForm, postalCode: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-mono font-bold"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-extrabold text-slate-500 mb-1">
+                  {isAr ? 'رصيد المديونية (ذمم)' : 'Credit Balance / Due'}
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={partyForm.balance}
+                    onChange={(e) => setPartyForm({ ...partyForm, balance: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-mono font-bold"
+                  />
+                  <button
+                    type="submit"
+                    className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-extrabold text-xs shrink-0 shadow-sm"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>{isEditingParty ? (isAr ? 'تحديث' : 'Update') : isAr ? 'حفظ' : 'Save'}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
           </form>
 
+          {/* Party Cards Grid */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {(tab === 'suppliers' ? suppliers : customers).map((p) => (
-              <div key={p.id} className="enterprise-card rounded-3xl p-5 space-y-2.5">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <h3 className="font-black text-sm text-slate-900 dark:text-white">{p.name}</h3>
-                    {p.vatNumber && <p dir="ltr" className="text-[11px] font-mono text-slate-400">VAT: {p.vatNumber}</p>}
+              <div key={p.id} className="enterprise-card rounded-3xl p-5 space-y-3 flex flex-col justify-between">
+                <div className="space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {p.code && (
+                          <span dir="ltr" className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-[10px] font-mono font-black text-teal-700 dark:text-teal-400">
+                            <Hash className="w-2.5 h-2.5" />
+                            {p.code}
+                          </span>
+                        )}
+                        <h3 className="font-black text-sm text-slate-900 dark:text-white truncate">{p.name}</h3>
+                      </div>
+                      {p.vatNumber && (
+                        <p dir="ltr" className="text-[11px] font-mono text-slate-400 mt-1 text-start">
+                          VAT: {p.vatNumber}
+                        </p>
+                      )}
+                    </div>
+                    <div className="text-end shrink-0">
+                      <span
+                        className={`inline-block px-2.5 py-1 rounded-xl text-xs font-black font-mono ${
+                          Number(p.balance || 0) > 0
+                            ? 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300'
+                            : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
+                        }`}
+                      >
+                        {formatMoney(p.balance || 0, company.defaultCurrency, lang)}
+                      </span>
+                      <span className="block text-[10px] font-bold text-slate-400 mt-0.5">
+                        {Number(p.balance || 0) > 0
+                          ? isAr
+                            ? 'مديونية آجلة'
+                            : 'Balance Due'
+                          : isAr
+                          ? 'رصيد خالص'
+                          : 'Settled'}
+                      </span>
+                    </div>
                   </div>
-                  <span
-                    className={`px-2.5 py-1 rounded-xl text-xs font-black shrink-0 ${
-                      Number(p.balance || 0) > 0
-                        ? 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300'
-                        : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
-                    }`}
-                  >
-                    {formatMoney(p.balance || 0, company.defaultCurrency, lang)}
-                  </span>
+
+                  <div className="space-y-1 text-xs text-slate-600 dark:text-slate-300">
+                    {p.phone && (
+                      <p dir="ltr" className="font-mono flex items-center gap-1.5 text-start">
+                        <Phone className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+                        <span>{p.phone}</span>
+                      </p>
+                    )}
+                    {(p.address || p.postalCode) && (
+                      <p className="flex items-start gap-1.5">
+                        <MapPin className="w-3.5 h-3.5 text-teal-600 shrink-0 mt-0.5" />
+                        <span>
+                          {p.address}
+                          {p.postalCode ? `${p.address ? ' — ' : ''}${isAr ? 'ر.ب:' : 'Postal:'} ${p.postalCode}` : ''}
+                        </span>
+                      </p>
+                    )}
+                    {p.email && (
+                      <p dir="ltr" className="flex items-center gap-1.5 text-slate-400 text-[11px]">
+                        <Mail className="w-3 h-3 shrink-0" />
+                        <span>{p.email}</span>
+                      </p>
+                    )}
+                  </div>
                 </div>
-                {p.phone && <p dir="ltr" className="text-xs text-slate-500 text-start">📞 {p.phone}</p>}
+
+                {p.id !== 'c-walkin' && (
+                  <div className="flex items-center justify-end gap-2 pt-2.5 border-t border-slate-100 dark:border-slate-800">
+                    {Number(p.balance || 0) > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => handleQuickCollect(p)}
+                        className="px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[11px] font-extrabold hover:bg-emerald-100"
+                      >
+                        {tab === 'suppliers' ? (isAr ? 'سند صرف' : 'Pay') : isAr ? 'تحصيل سند قبض' : 'Collect Payment'}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleStartEditParty(p)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-teal-50 dark:hover:bg-teal-950/50 text-slate-700 dark:text-slate-200 text-[11px] font-extrabold"
+                    >
+                      <Pencil className="w-3 h-3" />
+                      <span>{isAr ? 'تعديل' : 'Edit'}</span>
+                    </button>
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -160,13 +427,13 @@ export default function PartiesExpenses() {
           <form onSubmit={handleAddExpense} className="enterprise-card rounded-3xl p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
             <input
               required
-              placeholder={lang === 'ar' ? 'اسم المورد / الجهة *' : 'Vendor / Supplier *'}
+              placeholder={isAr ? 'اسم المورد / الجهة *' : 'Vendor / Supplier *'}
               value={expForm.supplierName}
               onChange={(e) => setExpForm({ ...expForm, supplierName: e.target.value })}
               className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold"
             />
             <input
-              placeholder={lang === 'ar' ? 'التصنيف (مشتريات، إيجار...)' : 'Category'}
+              placeholder={isAr ? 'التصنيف (مشتريات، إيجار...)' : 'Category'}
               value={expForm.category}
               onChange={(e) => setExpForm({ ...expForm, category: e.target.value })}
               className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs"
@@ -175,20 +442,20 @@ export default function PartiesExpenses() {
               required
               type="number"
               step="0.01"
-              placeholder={lang === 'ar' ? 'المبلغ قبل الضريبة *' : 'Subtotal (Excl. VAT) *'}
+              placeholder={isAr ? 'المبلغ قبل الضريبة *' : 'Subtotal (Excl. VAT) *'}
               value={expForm.subtotal}
               onChange={(e) => setExpForm({ ...expForm, subtotal: e.target.value })}
               className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold"
             />
             <input
               type="number"
-              placeholder={lang === 'ar' ? 'الضريبة %' : 'VAT %'}
+              placeholder={isAr ? 'الضريبة %' : 'VAT %'}
               value={expForm.vatRate}
               onChange={(e) => setExpForm({ ...expForm, vatRate: e.target.value })}
               className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold"
             />
             <button type="submit" className="px-4 py-2.5 rounded-xl bg-teal-600 text-white font-extrabold text-xs">
-              + {lang === 'ar' ? 'تسجيل مصروف' : 'Add Expense'}
+              + {isAr ? 'تسجيل مصروف' : 'Add Expense'}
             </button>
           </form>
 
@@ -196,17 +463,17 @@ export default function PartiesExpenses() {
             <table className="w-full text-start text-xs sm:text-sm">
               <thead>
                 <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
-                  <th className="py-2 px-2 text-start">{lang === 'ar' ? 'التاريخ' : 'Date'}</th>
-                  <th className="py-2 px-2 text-start">{lang === 'ar' ? 'المورد' : 'Supplier'}</th>
-                  <th className="py-2 px-2 text-start">{lang === 'ar' ? 'التصنيف' : 'Category'}</th>
-                  <th className="py-2 px-2 text-end">{lang === 'ar' ? 'ضريبة المدخلات' : 'Input VAT'}</th>
-                  <th className="py-2 px-2 text-end">{lang === 'ar' ? 'الإجمالي' : 'Total'}</th>
+                  <th className="py-2 px-2 text-start">{isAr ? 'التاريخ' : 'Date'}</th>
+                  <th className="py-2 px-2 text-start">{isAr ? 'المورد' : 'Supplier'}</th>
+                  <th className="py-2 px-2 text-start">{isAr ? 'التصنيف' : 'Category'}</th>
+                  <th className="py-2 px-2 text-end">{isAr ? 'ضريبة المدخلات' : 'Input VAT'}</th>
+                  <th className="py-2 px-2 text-end">{isAr ? 'الإجمالي' : 'Total'}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {expenses.map((ex) => (
                   <tr key={ex.id}>
-                    <td className="py-3 px-2 text-slate-500">{new Date(ex.date).toLocaleDateString(lang === 'ar' ? 'ar-SA' : 'en-GB')}</td>
+                    <td className="py-3 px-2 text-slate-500">{new Date(ex.date).toLocaleDateString(isAr ? 'ar-SA' : 'en-GB')}</td>
                     <td className="py-3 px-2 font-bold">{ex.supplierName}</td>
                     <td className="py-3 px-2">{ex.category}</td>
                     <td className="py-3 px-2 text-end font-bold text-sky-600 dark:text-sky-400 tabular-nums">
@@ -232,13 +499,13 @@ export default function PartiesExpenses() {
               onChange={(e) => {
                 const tVal = e.target.value;
                 const pType = tVal === 'payment' ? 'supplier' : 'customer';
-                const firstId = (pType === 'supplier' ? suppliers[0]?.id : customers[1]?.id) || '';
+                const firstId = (pType === 'supplier' ? suppliers[0]?.id : customers[1]?.id || customers[0]?.id) || '';
                 setVoucherForm({ ...voucherForm, type: tVal, partyType: pType, partyId: firstId });
               }}
               className="px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-extrabold"
             >
-              <option value="receipt">{lang === 'ar' ? 'سند قبض (من عميل)' : 'Receipt Voucher (Customer)'}</option>
-              <option value="payment">{lang === 'ar' ? 'سند صرف (لمورد)' : 'Payment Voucher (Supplier)'}</option>
+              <option value="receipt">{isAr ? 'سند قبض (من عميل)' : 'Receipt Voucher (Customer)'}</option>
+              <option value="payment">{isAr ? 'سند صرف (لمورد)' : 'Payment Voucher (Supplier)'}</option>
             </select>
             <select
               value={voucherForm.partyId}
@@ -246,26 +513,28 @@ export default function PartiesExpenses() {
               className="px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold"
             >
               {(voucherForm.partyType === 'supplier' ? suppliers : customers).map((p) => (
-                <option key={p.id} value={p.id}>{p.name}</option>
+                <option key={p.id} value={p.id}>
+                  {p.code ? `[${p.code}] ` : ''}{p.name}
+                </option>
               ))}
             </select>
             <input
               required
               type="number"
               step="0.01"
-              placeholder={lang === 'ar' ? 'المبلغ *' : 'Amount *'}
+              placeholder={isAr ? 'المبلغ *' : 'Amount *'}
               value={voucherForm.amount}
               onChange={(e) => setVoucherForm({ ...voucherForm, amount: e.target.value })}
               className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold"
             />
             <input
-              placeholder={lang === 'ar' ? 'البيان / الملاحظة' : 'Notes'}
+              placeholder={isAr ? 'البيان / الملاحظة' : 'Notes'}
               value={voucherForm.notes}
               onChange={(e) => setVoucherForm({ ...voucherForm, notes: e.target.value })}
               className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs"
             />
             <button type="submit" className="px-4 py-2.5 rounded-xl bg-teal-600 text-white font-extrabold text-xs">
-              {lang === 'ar' ? 'إصدار السند' : 'Issue Voucher'}
+              {isAr ? 'إصدار السند' : 'Issue Voucher'}
             </button>
           </form>
 
@@ -280,9 +549,11 @@ export default function PartiesExpenses() {
                   )}
                   <div>
                     <p className="text-sm font-black">
-                      {v.type === 'receipt' ? (lang === 'ar' ? 'سند قبض' : 'Receipt') : lang === 'ar' ? 'سند صرف' : 'Payment'} — {v.partyName}
+                      {v.type === 'receipt' ? (isAr ? 'سند قبض' : 'Receipt') : isAr ? 'سند صرف' : 'Payment'} — {v.partyName}
                     </p>
-                    <p className="text-xs text-slate-500">{v.notes} • {new Date(v.date).toLocaleDateString(lang === 'ar' ? 'ar-SA' : 'en-GB')}</p>
+                    <p className="text-xs text-slate-500">
+                      {v.notes} • {new Date(v.date).toLocaleDateString(isAr ? 'ar-SA' : 'en-GB')}
+                    </p>
                   </div>
                 </div>
                 <span className={`font-black text-sm tabular-nums ${v.type === 'receipt' ? 'text-emerald-600' : 'text-rose-600'}`}>
