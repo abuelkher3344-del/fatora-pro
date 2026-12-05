@@ -152,18 +152,95 @@ export default function InvoicesHub() {
       </div>
 
       {/* Documents List */}
-      <div className="enterprise-card rounded-3xl p-4 sm:p-5 overflow-x-auto">
-        <table className="w-full text-start text-xs sm:text-sm">
+      {/* Mobile-First Invoice Cards (< md) */}
+      <div className="md:hidden space-y-3">
+        {filtered.map((inv) => {
+          const dm = DOC_TYPES[inv.type] || DOC_TYPES.tax_invoice;
+          const st = INVOICE_STATUS[inv.status] || INVOICE_STATUS.paid;
+          return (
+            <div key={inv.id} className="enterprise-card rounded-2xl p-4 space-y-3">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <div dir="ltr" className="font-mono font-black text-sm text-slate-900 dark:text-white text-start">
+                    {inv.number}
+                  </div>
+                  <div className="text-xs font-bold text-slate-600 dark:text-slate-300 mt-0.5">{inv.customerName}</div>
+                </div>
+                <div className="flex flex-wrap justify-end gap-1.5">
+                  <span className={`inline-block whitespace-nowrap px-2.5 py-1 rounded-lg text-[11px] font-extrabold ${dm.color}`}>
+                    {dm[lang]}
+                  </span>
+                  <span className={`inline-block whitespace-nowrap px-2.5 py-1 rounded-lg text-[11px] font-extrabold ${st.badge}`}>
+                    {st[lang]}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between text-xs pt-2 border-t border-slate-100 dark:border-slate-800">
+                <div className="text-slate-500">
+                  {new Date(inv.date).toLocaleDateString(lang === 'ar' ? 'ar-SA' : 'en-GB')}
+                  <span className="mx-1.5">•</span>
+                  <span>{lang === 'ar' ? 'ضريبة:' : 'VAT:'} {formatMoney(inv.vatAmount, inv.currency, lang)}</span>
+                </div>
+                <div className="font-black text-sm text-teal-700 dark:text-teal-400 tabular-nums">
+                  {formatMoney(inv.total, inv.currency, lang)}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                {inv.type === 'quotation' && (
+                  <button
+                    onClick={() => convertQuotationToInvoice(inv)}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-violet-100 dark:bg-violet-950 text-violet-700 dark:text-violet-300 text-xs font-extrabold"
+                  >
+                    <ArrowRightLeft className="w-3.5 h-3.5" />
+                    <span>{lang === 'ar' ? 'تحويل لفاتورة' : 'Convert'}</span>
+                  </button>
+                )}
+                {inv.status === 'overdue' && (
+                  <button
+                    onClick={() => markInvoicePaid(inv)}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 text-xs font-extrabold"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>{lang === 'ar' ? 'تسجيل السداد' : 'Mark Paid'}</span>
+                  </button>
+                )}
+                <button
+                  onClick={() => openInPrintStudio(inv.id)}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 text-xs font-extrabold"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>{lang === 'ar' ? 'طباعة / QR' : 'Print'}</span>
+                </button>
+                <a
+                  href={buildWhatsAppInvoiceUrl(inv, company, lang)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300"
+                  title="WhatsApp"
+                >
+                  <Share2 className="w-4 h-4" />
+                </a>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Desktop Invoices Table (>= md) */}
+      <div className="hidden md:block enterprise-card rounded-3xl p-4 sm:p-5 overflow-x-auto">
+        <table className="w-full min-w-[760px] text-start text-xs sm:text-sm">
           <thead>
             <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
-              <th className="py-2.5 px-2 text-start">{lang === 'ar' ? 'رقم المستند' : 'Number'}</th>
-              <th className="py-2.5 px-2 text-start">{lang === 'ar' ? 'النوع' : 'Type'}</th>
+              <th className="py-2.5 px-2 text-start whitespace-nowrap">{lang === 'ar' ? 'رقم المستند' : 'Number'}</th>
+              <th className="py-2.5 px-2 text-start whitespace-nowrap">{lang === 'ar' ? 'النوع' : 'Type'}</th>
               <th className="py-2.5 px-2 text-start">{lang === 'ar' ? 'العميل' : 'Customer'}</th>
-              <th className="py-2.5 px-2 text-start">{lang === 'ar' ? 'التاريخ' : 'Date'}</th>
-              <th className="py-2.5 px-2 text-end">{lang === 'ar' ? 'الضريبة' : 'VAT'}</th>
-              <th className="py-2.5 px-2 text-end">{lang === 'ar' ? 'الإجمالي' : 'Total'}</th>
-              <th className="py-2.5 px-2 text-center">{lang === 'ar' ? 'الحالة' : 'Status'}</th>
-              <th className="py-2.5 px-2 text-end">{lang === 'ar' ? 'إجراءات' : 'Actions'}</th>
+              <th className="py-2.5 px-2 text-start whitespace-nowrap">{lang === 'ar' ? 'التاريخ' : 'Date'}</th>
+              <th className="py-2.5 px-2 text-end whitespace-nowrap">{lang === 'ar' ? 'الضريبة' : 'VAT'}</th>
+              <th className="py-2.5 px-2 text-end whitespace-nowrap">{lang === 'ar' ? 'الإجمالي' : 'Total'}</th>
+              <th className="py-2.5 px-2 text-center whitespace-nowrap">{lang === 'ar' ? 'الحالة' : 'Status'}</th>
+              <th className="py-2.5 px-2 text-end whitespace-nowrap">{lang === 'ar' ? 'إجراءات' : 'Actions'}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -172,27 +249,27 @@ export default function InvoicesHub() {
               const st = INVOICE_STATUS[inv.status] || INVOICE_STATUS.paid;
               return (
                 <tr key={inv.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                  <td dir="ltr" className="py-3 px-2 font-mono font-extrabold text-start">{inv.number}</td>
-                  <td className="py-3 px-2">
-                    <span className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold ${dm.color}`}>{dm[lang]}</span>
+                  <td dir="ltr" className="py-3 px-2 font-mono font-extrabold text-start whitespace-nowrap">{inv.number}</td>
+                  <td className="py-3 px-2 whitespace-nowrap">
+                    <span className={`inline-block whitespace-nowrap px-2.5 py-1 rounded-lg text-[11px] font-extrabold ${dm.color}`}>{dm[lang]}</span>
                   </td>
                   <td className="py-3 px-2 font-bold">{inv.customerName}</td>
-                  <td className="py-3 px-2 text-slate-500 text-xs">{new Date(inv.date).toLocaleDateString(lang === 'ar' ? 'ar-SA' : 'en-GB')}</td>
-                  <td className="py-3 px-2 text-end tabular-nums text-slate-600 dark:text-slate-300">
+                  <td className="py-3 px-2 text-slate-500 text-xs whitespace-nowrap">{new Date(inv.date).toLocaleDateString(lang === 'ar' ? 'ar-SA' : 'en-GB')}</td>
+                  <td className="py-3 px-2 text-end tabular-nums text-slate-600 dark:text-slate-300 whitespace-nowrap">
                     {formatMoney(inv.vatAmount, inv.currency, lang)}
                   </td>
-                  <td className="py-3 px-2 text-end font-black tabular-nums">
+                  <td className="py-3 px-2 text-end font-black tabular-nums whitespace-nowrap">
                     {formatMoney(inv.total, inv.currency, lang)}
                   </td>
-                  <td className="py-3 px-2 text-center">
-                    <span className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold ${st.badge}`}>{st[lang]}</span>
+                  <td className="py-3 px-2 text-center whitespace-nowrap">
+                    <span className={`inline-block whitespace-nowrap px-2.5 py-1 rounded-lg text-[11px] font-extrabold ${st.badge}`}>{st[lang]}</span>
                   </td>
-                  <td className="py-3 px-2 text-end">
+                  <td className="py-3 px-2 text-end whitespace-nowrap">
                     <div className="inline-flex items-center gap-1.5">
                       {inv.type === 'quotation' && (
                         <button
                           onClick={() => convertQuotationToInvoice(inv)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-violet-100 dark:bg-violet-950 text-violet-700 dark:text-violet-300 text-[11px] font-extrabold hover:bg-violet-200"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-violet-100 dark:bg-violet-950 text-violet-700 dark:text-violet-300 text-[11px] font-extrabold hover:bg-violet-200 whitespace-nowrap"
                           title={lang === 'ar' ? 'تحويل لفاتورة ضريبية بضغطة زر' : 'Convert to Tax Invoice'}
                         >
                           <ArrowRightLeft className="w-3.5 h-3.5" />
