@@ -1,3 +1,5 @@
+import { formatAmountInWords } from './tafqeet.js';
+
 export const CURRENCIES = [
   { code: 'SAR', symbolAr: 'ر.س', symbolEn: 'SAR', nameAr: 'ريال سعودي', nameEn: 'Saudi Riyal' },
   { code: 'EGP', symbolAr: 'ج.م', symbolEn: 'EGP', nameAr: 'جنيه مصري', nameEn: 'Egyptian Pound' },
@@ -10,12 +12,61 @@ export const CURRENCIES = [
 
 export function formatMoney(amount, currency = 'SAR', lang = 'ar') {
   const num = Number(amount || 0);
-  const formatted = num.toLocaleString(lang === 'ar' ? 'en-US' : 'en-US', {
+  const formatted = num.toLocaleString('en-US', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
   const curr = CURRENCIES.find((c) => c.code === currency) || CURRENCIES[0];
   return lang === 'ar' ? `${formatted} ${curr.symbolAr}` : `${curr.symbolEn} ${formatted}`;
+}
+
+/**
+ * Formats Date & Time strictly with English/Latin digits: DD/MM/YYYY - hh:mm AM/PM
+ * Example: 06/12/2026 - 01:38 AM
+ */
+export function formatEnglishDateTime(dateInput) {
+  const d = dateInput ? new Date(dateInput) : new Date();
+  if (Number.isNaN(d.getTime())) return '';
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const yyyy = d.getFullYear();
+  let hours = d.getHours();
+  const ampm = hours >= 12 ? 'PM' : 'AM';
+  hours = hours % 12;
+  if (hours === 0) hours = 12;
+  const hh = String(hours).padStart(2, '0');
+  const min = String(d.getMinutes()).padStart(2, '0');
+  return `${dd}/${mm}/${yyyy} - ${hh}:${min} ${ampm}`;
+}
+
+export function formatEnglishDateOnly(dateInput) {
+  const d = dateInput ? new Date(dateInput) : new Date();
+  if (Number.isNaN(d.getTime())) return '';
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const yyyy = d.getFullYear();
+  return `${dd}/${mm}/${yyyy}`;
+}
+
+/**
+ * Normalizes phone numbers for WhatsApp wa.me links, auto-adding Saudi code 966 for local 05xxxxxxxx / 5xxxxxxxx numbers.
+ */
+export function normalizeWhatsAppPhone(rawPhone) {
+  if (!rawPhone) return '';
+  // Convert any Arabic-Indic numerals to Western digits first
+  const western = String(rawPhone).replace(/[٠-٩]/g, (ch) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(ch)));
+  let digits = western.replace(/[^\d]/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('00')) digits = digits.slice(2);
+  // Local Saudi mobile (05xxxxxxxx -> 9665xxxxxxxx)
+  if (digits.length === 10 && digits.startsWith('05')) {
+    return `966${digits.slice(1)}`;
+  }
+  // 9-digit Saudi mobile without leading zero (5xxxxxxxx -> 9665xxxxxxxx)
+  if (digits.length === 9 && digits.startsWith('5')) {
+    return `966${digits}`;
+  }
+  return digits;
 }
 
 export function exportToExcelCSV(filename, headers, rows) {
@@ -27,7 +78,6 @@ export function exportToExcelCSV(filename, headers, rows) {
     headers.map(escapeCell).join(','),
     ...rows.map((row) => row.map(escapeCell).join(',')),
   ];
-  // UTF-8 BOM guarantees clean Arabic rendering in Microsoft Excel
   const blob = new Blob(['\uFEFF' + csvLines.join('\r\n')], {
     type: 'text/csv;charset=utf-8;',
   });
@@ -42,6 +92,12 @@ export function exportToExcelCSV(filename, headers, rows) {
 export function buildWhatsAppInvoiceUrl(invoice, company, lang = 'ar') {
   const companyLabelAr = company?.nameAr?.trim() || company?.nameEn?.trim() || 'فاتورة برو';
   const companyLabelEn = company?.nameEn?.trim() || company?.nameAr?.trim() || 'Fatora Pro';
+  const isCreditNote = invoice.type === 'credit_note';
+  const payLabelAr = invoice.paymentMethod === 'credit' ? 'آجل (ذمم)' : 'نقدي / مدفوعة';
+  const payLabelEn = invoice.paymentMethod === 'credit' ? 'Credit' : 'Cash / Paid';
+  const engDate = formatEnglishDateTime(invoice.date);
+  const wordsLine = formatAmountInWords(invoice.total, invoice.currency || 'SAR', lang);
+
   const itemsText = (invoice.items || [])
     .map(
       (it, i) =>
@@ -49,28 +105,28 @@ export function buildWhatsAppInvoiceUrl(invoice, company, lang = 'ar') {
     )
     .join('\n');
 
-  const isCreditNote = invoice.type === 'credit_note';
-
   const msgAr = [
     `مرحباً ${invoice.customerName || 'عميلنا العزيز'} 👋`,
     isCreditNote
       ? `إليك إشعار الدائن (فاتورة المرتجع) الصادر من *${companyLabelAr}*:`
-      : `إليك تفاصيل المستند الصادر من *${companyLabelAr}*:`,
-    `📄 رقم ${isCreditNote ? 'الإشعار الدائن' : 'المستند'}: *${invoice.number}*`,
+      : `إليك تفاصيل الفاتورة الصادرة من *${companyLabelAr}*:`,
+    `📄 رقم ${isCreditNote ? 'الإشعار الدائن' : 'الفاتورة'}: *${invoice.number}*`,
     invoice.originalInvoiceNumber ? `🔁 مرجع الفاتورة الأصلية: #${invoice.originalInvoiceNumber}` : '',
     invoice.returnReason ? `📝 سبب الإرجاع: ${invoice.returnReason}` : '',
-    `📅 التاريخ: ${new Date(invoice.date).toLocaleDateString('ar-SA')}`,
+    `📅 التاريخ: ${engDate}`,
+    `💳 نوع الدفع: ${payLabelAr}`,
     invoice.customerPhone ? `📞 هاتف العميل: ${invoice.customerPhone}` : '',
     `-------------------`,
     itemsText,
     `-------------------`,
-    `💰 الإجمالي قبل الضريبة: ${Number(invoice.subtotal || 0).toFixed(2)} ${invoice.currency}`,
+    `💰 قبل الضريبة: ${Number(invoice.subtotal || 0).toFixed(2)} ${invoice.currency}`,
     `🧾 ضريبة القيمة المضافة (${invoice.vatRate ?? 15}%): ${Number(invoice.vatAmount || 0).toFixed(2)} ${invoice.currency}`,
     isCreditNote
       ? `↩️ *إجمالي المرتجع (الإشعار الدائن): ${Number(invoice.total || 0).toFixed(2)} ${invoice.currency}*`
       : `✅ *الإجمالي المستحق: ${Number(invoice.total || 0).toFixed(2)} ${invoice.currency}*`,
+    `✍️ ${wordsLine}`,
     !isCreditNote && company?.iban ? `🏦 الآيبان للتحويل: ${company.iban}` : '',
-    company?.footerAr || `شكراً لتعاملكم معنا!`,
+    company?.customFooterNotes?.trim() || company?.footerAr || `شكراً لتعاملكم معنا!`,
   ]
     .filter(Boolean)
     .join('\n');
@@ -79,11 +135,12 @@ export function buildWhatsAppInvoiceUrl(invoice, company, lang = 'ar') {
     `Hello ${invoice.customerName || 'Valued Customer'} 👋`,
     isCreditNote
       ? `Here is your Credit Note (Sales Return) from *${companyLabelEn}*:`
-      : `Here are the details of your document from *${companyLabelEn}*:`,
-    `📄 Reference: *${invoice.number}*`,
+      : `Here are the details of your invoice from *${companyLabelEn}*:`,
+    `📄 Invoice No: *${invoice.number}*`,
     invoice.originalInvoiceNumber ? `🔁 Original Invoice: #${invoice.originalInvoiceNumber}` : '',
     invoice.returnReason ? `📝 Reason: ${invoice.returnReason}` : '',
-    `📅 Date: ${new Date(invoice.date).toLocaleDateString('en-GB')}`,
+    `📅 Date: ${engDate}`,
+    `💳 Payment: ${payLabelEn}`,
     invoice.customerPhone ? `📞 Customer Phone: ${invoice.customerPhone}` : '',
     `-------------------`,
     itemsText,
@@ -93,15 +150,14 @@ export function buildWhatsAppInvoiceUrl(invoice, company, lang = 'ar') {
     isCreditNote
       ? `↩️ *Credit Note Total: ${Number(invoice.total || 0).toFixed(2)} ${invoice.currency}*`
       : `✅ *Grand Total: ${Number(invoice.total || 0).toFixed(2)} ${invoice.currency}*`,
+    `✍️ ${wordsLine}`,
     !isCreditNote && company?.iban ? `🏦 Bank IBAN: ${company.iban}` : '',
-    company?.footerEn || `Thank you for your business!`,
+    company?.customFooterNotes?.trim() || company?.footerEn || `Thank you for your business!`,
   ]
     .filter(Boolean)
     .join('\n');
 
-  // Normalize international/local phone number cleanly for WhatsApp wa.me direct chat
-  let phone = (invoice.customerPhone || '').replace(/[^\d]/g, '');
-  if (phone.startsWith('00')) phone = phone.slice(2);
+  const phone = normalizeWhatsAppPhone(invoice.customerPhone);
   const text = encodeURIComponent(lang === 'ar' ? msgAr : msgEn);
   return phone ? `https://wa.me/${phone}?text=${text}` : `https://wa.me/?text=${text}`;
 }

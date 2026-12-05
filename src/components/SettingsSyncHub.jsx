@@ -409,6 +409,24 @@ export default function SettingsSyncHub() {
               className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono"
             />
           </div>
+          <div className="md:col-span-2 lg:col-span-3">
+            <label className="block font-bold text-slate-700 dark:text-slate-200 mb-1">
+              {isAr
+                ? 'تذييل الفاتورة التفصيلي القابل للتخصيص (الحسابات البنكية، شروط الضمان والاسترجاع، أرقام الفروع والتواصل — يظهر أسفل الباركود)'
+                : 'Customizable Detailed Invoice Footer (Bank Accounts, Warranty/Return Terms, Branch Contacts — printed below barcode)'}
+            </label>
+            <textarea
+              rows={3}
+              value={companyForm.customFooterNotes || ''}
+              onChange={(e) => setCompanyForm({ ...companyForm, customFooterNotes: e.target.value })}
+              placeholder={
+                isAr
+                  ? 'مثال:\n• البضاعة المباعة ترد وتستبدل خلال 14 يوماً بحالتها الأصلية مع أصل الفاتورة.\n• الحساب البنكي (مصرف الراجحي): SA00 0000 0000 0000 0000 0000 | خدمة العملاء: 9200XXXXX'
+                  : 'Example:\n• Goods may be returned/exchanged within 14 days in original condition.\n• Bank IBAN & Branch Support Numbers...'
+              }
+              className="w-full px-3.5 py-2.5 rounded-xl border border-teal-300/80 dark:border-teal-800 bg-teal-50/40 dark:bg-slate-800 text-xs sm:text-sm leading-relaxed"
+            />
+          </div>
         </div>
 
         {/* Logo, Digital Stamp & Interactive Touch/Mouse E-Signature Pad */}

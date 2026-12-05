@@ -39,6 +39,7 @@ export const DEFAULT_COMPANY = {
   signatureDataUrl: '',
   footerAr: 'شكراً لتعاملكم معنا',
   footerEn: 'Thank you for your business!',
+  customFooterNotes: '',
 };
 
 export const DEFAULT_PRINTER = {
@@ -54,6 +55,7 @@ export const DEFAULT_PRINTER = {
   silentQuickPrint: false,
   footerAr: 'شكراً لتعاملكم معنا',
   footerEn: 'Thank you for your business!',
+  customFooterNotes: '',
 };
 
 export const DEFAULT_SYNC = {

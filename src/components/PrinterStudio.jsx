@@ -1,13 +1,17 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import {
   Printer,
   Bluetooth,
   Usb,
   Wifi,
   Share2,
-  Zap,
   CheckCircle2,
   Sliders,
+  FileDown,
+  Image as ImageIcon,
+  Receipt,
+  FileText,
+  Loader2,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import InvoiceDocumentView from './InvoiceDocumentView';
@@ -20,6 +24,7 @@ import {
   triggerSystemPrint,
 } from '../utils/escpos';
 import { buildWhatsAppInvoiceUrl } from '../utils/exportUtils';
+import { shareOrDownloadInvoiceImage } from '../utils/invoiceImageExport';
 
 const PAPER_SIZES = [
   { id: '80mm', ar: 'حراري 80mm (كاشير قياسي)', en: 'Thermal 80mm' },
@@ -43,6 +48,9 @@ export default function PrinterStudio() {
   } = useApp();
 
   const [connecting, setConnecting] = useState(false);
+  const [exportingImg, setExportingImg] = useState(false);
+  const [latestQrDataUrl, setLatestQrDataUrl] = useState('');
+  const handleQrReady = useCallback((url) => setLatestQrDataUrl(url), []);
 
   const activeInvoice = useMemo(() => {
     const found = invoices.find((i) => i.id === selectedPrintInvoiceId) || invoices[0];
@@ -111,9 +119,10 @@ export default function PrinterStudio() {
     }
   };
 
-  const handlePrintNow = async () => {
+  const handlePrintWithSize = async (targetPaper = printerSettings.paperSize, isPdfMode = false) => {
     if (!activeInvoice) return;
-    if ((printerSettings.connectionMode === 'bluetooth' || printerSettings.connectionMode === 'usb') && hardwarePrinter) {
+    const isThermalTarget = targetPaper === '80mm' || targetPaper === '58mm';
+    if (isThermalTarget && (printerSettings.connectionMode === 'bluetooth' || printerSettings.connectionMode === 'usb') && hardwarePrinter) {
       const tlv = generateZatcaTLVBase64({
         sellerName: company.nameAr,
         vatNumber: company.vatNumber,
@@ -129,7 +138,37 @@ export default function PrinterStudio() {
       }
       showToast(`${res.error} — ${lang === 'ar' ? 'جاري الطباعة عبر النظام' : 'Falling back to system print'}`, 'info');
     }
-    triggerSystemPrint(printerSettings.paperSize, printerSettings.autoCopies);
+
+    if (printerSettings.paperSize !== targetPaper) {
+      await updatePrinter({ paperSize: targetPaper });
+      // Allow React to re-render #fatora-print-area in the newly chosen paper layout before opening Print dialog
+      setTimeout(() => {
+        triggerSystemPrint(targetPaper, isPdfMode ? 1 : printerSettings.autoCopies, `FatoraPro-${activeInvoice.number}`);
+      }, 180);
+    } else {
+      triggerSystemPrint(targetPaper, isPdfMode ? 1 : printerSettings.autoCopies, `FatoraPro-${activeInvoice.number}`);
+    }
+  };
+
+  const handleShareImage = async () => {
+    if (!activeInvoice || exportingImg) return;
+    setExportingImg(true);
+    try {
+      const res = await shareOrDownloadInvoiceImage({
+        invoice: activeInvoice,
+        company,
+        printerSettings,
+        qrDataUrl: latestQrDataUrl,
+        lang,
+      });
+      if (res.ok && res.mode === 'shared') {
+        showToast(lang === 'ar' ? 'تمت مشاركة صورة الفاتورة بنجاح!' : 'Invoice image shared!');
+      } else if (res.ok && res.mode === 'downloaded') {
+        showToast(lang === 'ar' ? `تم حفظ صورة الفاتورة (${res.filename}) بنجاح!` : `Invoice PNG saved (${res.filename})!`);
+      }
+    } finally {
+      setExportingImg(false);
+    }
   };
 
   return (
@@ -151,32 +190,54 @@ export default function PrinterStudio() {
         </div>
 
         <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => handlePrintWithSize('A4', false)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-gradient-to-r from-teal-700 to-emerald-600 hover:brightness-110 text-white font-black text-xs shadow-md transition"
+          >
+            <FileText className="w-4 h-4" />
+            <span>{lang === 'ar' ? 'طباعة A4 رسمية' : 'Print Official A4'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handlePrintWithSize('80mm', false)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 text-white font-extrabold text-xs shadow-sm transition"
+          >
+            <Receipt className="w-4 h-4 text-amber-300" />
+            <span>{lang === 'ar' ? 'طباعة إيصال كاشير 80mm' : 'Print 80mm Receipt'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handlePrintWithSize('A4', true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs shadow-sm transition"
+          >
+            <FileDown className="w-4 h-4" />
+            <span>{lang === 'ar' ? 'حفظ ملف PDF' : 'Save PDF'}</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={exportingImg}
+            onClick={handleShareImage}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-white font-extrabold text-xs shadow-sm transition"
+          >
+            {exportingImg ? <Loader2 className="w-4 h-4 animate-spin" /> : <ImageIcon className="w-4 h-4" />}
+            <span>{lang === 'ar' ? 'مشاركة صورة' : 'Share Image'}</span>
+          </button>
+
           {activeInvoice && (
             <a
               href={buildWhatsAppInvoiceUrl(activeInvoice, company, lang)}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs sm:text-sm"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow-sm transition"
             >
               <Share2 className="w-4 h-4" />
               <span>{lang === 'ar' ? 'واتساب' : 'WhatsApp'}</span>
             </a>
           )}
-          <button
-            onClick={handlePrintNow}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-gradient-to-r from-teal-600 to-emerald-600 hover:brightness-110 text-white font-black text-xs sm:text-sm shadow-lg"
-          >
-            {printerSettings.silentQuickPrint ? <Zap className="w-4 h-4 text-amber-300" /> : <Printer className="w-4 h-4" />}
-            <span>
-              {printerSettings.silentQuickPrint
-                ? lang === 'ar'
-                  ? 'طباعة سريعة فورية'
-                  : 'Quick Print Now'
-                : lang === 'ar'
-                ? 'طباعة / حفظ PDF'
-                : 'Print / Export PDF'}
-            </span>
-          </button>
         </div>
       </div>
 
@@ -375,6 +436,7 @@ export default function PrinterStudio() {
               printerSettings={printerSettings}
               lang={lang}
               showTlvInspector={true}
+              onQrReady={handleQrReady}
             />
           </div>
         </div>

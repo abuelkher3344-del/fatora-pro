@@ -1,4 +1,5 @@
 // Hardware Thermal Printer Engine (Web Bluetooth / WebUSB ESC/POS + Dynamic System Print)
+import { formatEnglishDateTime } from './exportUtils';
 
 const BT_PRINTER_SERVICES = [
   '000018f0-0000-1000-8000-00805f9b34fb',
@@ -30,7 +31,7 @@ export function buildEscPosReceiptBytes({ company, invoice, printerSettings, tlv
   text(`${invoice.type === 'credit_note' ? 'Credit Note' : 'Invoice'}: ${invoice.number}`);
   if (invoice.originalInvoiceNumber) text(`Ref Inv: #${invoice.originalInvoiceNumber}`);
   if (invoice.returnReason) text(`Reason : ${invoice.returnReason}`);
-  text(`Date   : ${new Date(invoice.date).toLocaleString('en-GB')}`);
+  text(`Date   : ${formatEnglishDateTime(invoice.date)}`);
   text(`Pay    : ${(invoice.paymentMethod || 'cash').toUpperCase()} (${(invoice.status || 'paid').toUpperCase()})`);
   text(`Client : ${invoice.customerName || 'Walk-in'}`);
   if (invoice.customerCode && invoice.customerCode !== 'CUST-0000') text(`Code   : ${invoice.customerCode}`);
@@ -71,6 +72,7 @@ export function buildEscPosReceiptBytes({ company, invoice, printerSettings, tlv
   }
 
   push([0x1b, 0x61, 0x01]);
+  if (company?.customFooterNotes) text(company.customFooterNotes);
   text(printerSettings?.footerEn || 'Thank you for your business!');
   // Feed 4 lines & Partial Cut (GS V A)
   push([0x0a, 0x0a, 0x0a, 0x0a, 0x1d, 0x56, 0x41, 0x10]);
@@ -163,7 +165,7 @@ export async function sendEscPosToHardware(connection, bytes) {
   }
 }
 
-export function triggerSystemPrint(paperSize = 'A4', copies = 1) {
+export function triggerSystemPrint(paperSize = 'A4', copies = 1, docTitle = '') {
   const styleId = 'fatora-dynamic-page-style';
   let styleEl = document.getElementById(styleId);
   if (!styleEl) {
@@ -172,11 +174,11 @@ export function triggerSystemPrint(paperSize = 'A4', copies = 1) {
     document.head.appendChild(styleEl);
   }
 
-  let pageRule = '@page { size: A4 portrait; margin: 8mm; }';
+  let pageRule = '@page { size: A4 portrait; margin: 7mm; }';
   let areaRule = '#fatora-print-area { width: 100% !important; max-width: 100% !important; }';
 
   if (paperSize === 'A5') {
-    pageRule = '@page { size: A5 portrait; margin: 6mm; }';
+    pageRule = '@page { size: A5 portrait; margin: 5mm; }';
     areaRule = '#fatora-print-area { width: 100% !important; max-width: 100% !important; }';
   } else if (paperSize === '80mm') {
     pageRule = '@page { size: 80mm auto; margin: 2mm; }';
@@ -189,9 +191,15 @@ export function triggerSystemPrint(paperSize = 'A4', copies = 1) {
   styleEl.textContent = `@media print { ${pageRule} ${areaRule} }`;
 
   const runPrint = () => {
-    const count = Math.max(1, Math.min(5, Number(copies) || 1));
-    for (let i = 0; i < count; i++) {
-      window.print();
+    const prevTitle = document.title;
+    if (docTitle) document.title = docTitle;
+    try {
+      const count = Math.max(1, Math.min(5, Number(copies) || 1));
+      for (let i = 0; i < count; i++) {
+        window.print();
+      }
+    } finally {
+      if (docTitle) setTimeout(() => { document.title = prevTitle; }, 400);
     }
   };
 

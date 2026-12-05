@@ -575,27 +575,60 @@ export default function POSTerminal() {
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
-              {[
-                { id: 'cash', icon: Banknote, ar: 'نقدي', en: 'Cash' },
-                { id: 'card', icon: CreditCard, ar: 'شبكة / مدى', en: 'Card / Mada' },
-                { id: 'transfer', icon: Building, ar: 'تحويل بنكي', en: 'Transfer' },
-                { id: 'credit', icon: Clock, ar: 'آجل (ذمم)', en: 'Credit' },
-              ].map(({ id, icon: Icon, ar, en }) => (
+            {/* Direct Primary Payment Mode: Cash vs Credit (plus Card & Transfer) */}
+            <div className="space-y-1.5">
+              <div className="grid grid-cols-2 gap-2">
                 <button
-                  key={id}
                   type="button"
-                  onClick={() => setPaymentMethod(id)}
-                  className={`flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl border text-xs font-extrabold transition ${
-                    paymentMethod === id
-                      ? 'border-teal-600 bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300'
+                  onClick={() => setPaymentMethod('cash')}
+                  className={`flex items-center justify-center gap-1.5 py-2.5 px-2.5 rounded-xl border-2 text-xs font-black transition ${
+                    paymentMethod === 'cash'
+                      ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 shadow-xs'
                       : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400'
                   }`}
                 >
-                  <Icon className="w-3.5 h-3.5" />
-                  <span>{lang === 'ar' ? ar : en}</span>
+                  <Banknote className="w-4 h-4" />
+                  <span>{lang === 'ar' ? 'نقدي (Cash)' : 'Cash'}</span>
                 </button>
-              ))}
+                <button
+                  type="button"
+                  onClick={() => setPaymentMethod('credit')}
+                  className={`flex items-center justify-center gap-1.5 py-2.5 px-2.5 rounded-xl border-2 text-xs font-black transition ${
+                    paymentMethod === 'credit'
+                      ? 'border-amber-500 bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 shadow-xs'
+                      : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400'
+                  }`}
+                >
+                  <Clock className="w-4 h-4" />
+                  <span>{lang === 'ar' ? 'آجل (Credit)' : 'Credit'}</span>
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPaymentMethod('card')}
+                  className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-xl border text-[11px] font-extrabold transition ${
+                    paymentMethod === 'card'
+                      ? 'border-teal-600 bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300'
+                      : 'border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  <CreditCard className="w-3.5 h-3.5" />
+                  <span>{lang === 'ar' ? 'شبكة / مدى' : 'Card / Mada'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPaymentMethod('transfer')}
+                  className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-xl border text-[11px] font-extrabold transition ${
+                    paymentMethod === 'transfer'
+                      ? 'border-teal-600 bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300'
+                      : 'border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  <Building className="w-3.5 h-3.5" />
+                  <span>{lang === 'ar' ? 'تحويل بنكي' : 'Bank Transfer'}</span>
+                </button>
+              </div>
             </div>
           </div>
 

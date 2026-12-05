@@ -37,9 +37,9 @@ const createEmptyItem = () => ({
 
 const PAYMENT_OPTIONS = [
   { id: 'cash', icon: Banknote, ar: 'نقدي (Cash)', en: 'Cash' },
+  { id: 'credit', icon: Clock, ar: 'آجل (Credit)', en: 'Credit (Receivable)' },
   { id: 'card', icon: CreditCard, ar: 'شبكة / مدى (Card)', en: 'Card / Mada' },
   { id: 'transfer', icon: Building, ar: 'تحويل بنكي (Transfer)', en: 'Bank Transfer' },
-  { id: 'credit', icon: Clock, ar: 'آجل — ذمم عملاء (Credit)', en: 'Credit (Receivable)' },
 ];
 
 export default function InvoicesHub() {
