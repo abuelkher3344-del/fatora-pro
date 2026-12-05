@@ -766,8 +766,8 @@ export default function InvoicesHub() {
                                       <button
                                         key={p.id}
                                         type="button"
-                                        onMouseDown={(e) => {
-                                          e.preventDefault();
+                                        onMouseDown={(e) => e.preventDefault()}
+                                        onClick={() => {
                                           updateLine(idx, {
                                             productId: p.id,
                                             nameAr: p.nameAr,
