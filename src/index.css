@@ -57,29 +57,81 @@
   );
 }
 
-/* Dynamic Print Rules for Thermal 80mm / 58mm & Office A4 / A5 */
+/* Bulletproof Print Rules for Thermal 80mm / 58mm & Office A4 / A5 (Never Blank White Page) */
 @media print {
-  body * {
-    visibility: hidden !important;
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+    color-adjust: exact !important;
   }
-  #fatora-print-area,
-  #fatora-print-area * {
-    visibility: visible !important;
-  }
-  #fatora-print-area {
-    position: fixed !important;
-    inset: 0 !important;
-    margin: 0 auto !important;
-    padding: 0 !important;
+
+  html,
+  body,
+  #root {
     background: #ffffff !important;
-    color: #000000 !important;
-    box-shadow: none !important;
-    border: none !important;
+    color: #0f172a !important;
+    margin: 0 !important;
+    padding: 0 !important;
     width: 100% !important;
-    max-width: 100% !important;
-    z-index: 99999 !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    display: block !important;
   }
+
   .no-print {
     display: none !important;
+  }
+
+  /* Flatten outer app layout & preview wrappers so #fatora-print-area flows cleanly from top of page 1 */
+  #root > div,
+  #root > div > div,
+  main,
+  .print-container,
+  .print-wrapper {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-height: 0 !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+  }
+
+  #fatora-print-area {
+    position: static !important;
+    display: block !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+    margin: 0 auto !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    box-shadow: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    overflow: visible !important;
+    page-break-inside: auto !important;
+  }
+
+  #fatora-print-area img {
+    max-width: 100% !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  #fatora-print-area tr,
+  #fatora-print-area thead {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
   }
 }

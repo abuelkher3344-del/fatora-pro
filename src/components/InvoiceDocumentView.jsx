@@ -63,12 +63,12 @@ export default function InvoiceDocumentView({
       : 'max-w-[800px]';
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-3 print-wrapper">
       <div
         id="fatora-print-area"
         dir={lang === 'ar' ? 'rtl' : 'ltr'}
         style={{ fontSize: `${fontSize}px` }}
-        className={`mx-auto w-full ${containerWidth} bg-white text-slate-900 rounded-2xl border border-slate-200/90 shadow-xl overflow-hidden ${
+        className={`mx-auto w-full ${containerWidth} bg-white text-slate-900 rounded-2xl border border-slate-200/90 shadow-xl overflow-hidden print:overflow-visible print:shadow-none print:border-0 print:rounded-none ${
           isThermal ? 'font-mono' : ''
         }`}
       >
@@ -125,9 +125,9 @@ export default function InvoiceDocumentView({
                     </span>
                   )}
                   {company?.phone && (
-                    <span className="inline-flex items-center gap-1">
-                      <Phone className="w-3 h-3 text-teal-700 inline" />
-                      <span dir="ltr" className="font-mono font-bold text-slate-700">{company.phone}</span>
+                    <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                      <Phone className="w-3 h-3 text-teal-700 inline shrink-0" />
+                      <span dir="ltr" className="font-mono font-bold text-slate-700 whitespace-nowrap">{company.phone}</span>
                     </span>
                   )}
                 </div>

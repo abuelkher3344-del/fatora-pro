@@ -130,7 +130,7 @@ export default function PrinterStudio() {
   };
 
   return (
-    <div className="space-y-6 animate-slide-up">
+    <div className="space-y-6 animate-slide-up print-container">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 no-print">
         <div>
@@ -178,7 +178,7 @@ export default function PrinterStudio() {
       </div>
 
       {/* Split Layout: Controls + Live Preview */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start print-container">
         {/* Left: Controls Panel */}
         <div className="xl:col-span-5 space-y-4 no-print">
           {/* Select Invoice to Preview */}
@@ -361,8 +361,8 @@ export default function PrinterStudio() {
         </div>
 
         {/* Right: Live Print Preview */}
-        <div className="xl:col-span-7">
-          <div className="rounded-3xl bg-slate-200/70 dark:bg-slate-900/60 border border-slate-300/70 dark:border-slate-800 p-4 sm:p-6">
+        <div className="xl:col-span-7 print-wrapper">
+          <div className="rounded-3xl bg-slate-200/70 dark:bg-slate-900/60 border border-slate-300/70 dark:border-slate-800 p-4 sm:p-6 print-wrapper">
             <p className="text-center text-xs font-extrabold text-slate-500 mb-4 no-print">
               👁️ {lang === 'ar' ? `معاينة الطباعة الحية — مقاس (${printerSettings.paperSize})` : `Live Print Preview — (${printerSettings.paperSize})`}
             </p>

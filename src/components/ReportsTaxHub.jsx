@@ -159,9 +159,9 @@ export default function ReportsTaxHub() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 print-container">
       {/* Header & Global Export Actions */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 no-print">
         <div>
           <h2 className="text-xl font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
             <Scale className="w-6 h-6 text-teal-600" />
@@ -335,7 +335,7 @@ export default function ReportsTaxHub() {
       </div>
 
       {/* Top Selling Products & Customer/Supplier Statements */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 no-print">
         {/* Top Products */}
         <div className="lg:col-span-5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
           <div className="flex items-center justify-between mb-4">

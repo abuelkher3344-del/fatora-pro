@@ -166,15 +166,46 @@ export function triggerSystemPrint(paperSize = 'A4', copies = 1) {
     document.head.appendChild(styleEl);
   }
 
-  let pageRule = '@page { size: A4 portrait; margin: 10mm; }';
-  if (paperSize === 'A5') pageRule = '@page { size: A5 portrait; margin: 8mm; }';
-  if (paperSize === '80mm') pageRule = '@page { size: 80mm auto; margin: 2mm; }';
-  if (paperSize === '58mm') pageRule = '@page { size: 58mm auto; margin: 2mm; }';
+  let pageRule = '@page { size: A4 portrait; margin: 8mm; }';
+  let areaRule = '#fatora-print-area { width: 100% !important; max-width: 100% !important; }';
 
-  styleEl.textContent = `@media print { ${pageRule} }`;
+  if (paperSize === 'A5') {
+    pageRule = '@page { size: A5 portrait; margin: 6mm; }';
+    areaRule = '#fatora-print-area { width: 100% !important; max-width: 100% !important; }';
+  } else if (paperSize === '80mm') {
+    pageRule = '@page { size: 80mm auto; margin: 2mm; }';
+    areaRule = '#fatora-print-area { width: 76mm !important; max-width: 76mm !important; }';
+  } else if (paperSize === '58mm') {
+    pageRule = '@page { size: 58mm auto; margin: 2mm; }';
+    areaRule = '#fatora-print-area { width: 54mm !important; max-width: 54mm !important; }';
+  }
 
-  const count = Math.max(1, Math.min(5, Number(copies) || 1));
-  for (let i = 0; i < count; i++) {
-    window.print();
+  styleEl.textContent = `@media print { ${pageRule} ${areaRule} }`;
+
+  const runPrint = () => {
+    const count = Math.max(1, Math.min(5, Number(copies) || 1));
+    for (let i = 0; i < count; i++) {
+      window.print();
+    }
+  };
+
+  // Ensure QR/Logo images inside #fatora-print-area are fully decoded before opening print dialog
+  const printArea = document.getElementById('fatora-print-area');
+  const imgs = printArea ? [...printArea.querySelectorAll('img')] : [];
+  const pending = imgs
+    .filter((img) => !img.complete)
+    .map(
+      (img) =>
+        new Promise((resolve) => {
+          img.addEventListener('load', resolve, { once: true });
+          img.addEventListener('error', resolve, { once: true });
+          setTimeout(resolve, 600);
+        })
+    );
+
+  if (pending.length > 0) {
+    Promise.all(pending).then(() => requestAnimationFrame(runPrint));
+  } else {
+    requestAnimationFrame(runPrint);
   }
 }
