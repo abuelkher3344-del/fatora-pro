@@ -1,0 +1,85 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    -webkit-tap-highlight-color: transparent;
+  }
+  html[dir='rtl'] body {
+    font-family: 'Cairo', 'Segoe UI', system-ui, sans-serif;
+  }
+  html[dir='ltr'] body {
+    font-family: 'Plus Jakarta Sans', 'Inter', 'Segoe UI', system-ui, sans-serif;
+  }
+}
+
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(15, 118, 110, 0.25);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(15, 118, 110, 0.5);
+}
+
+.enterprise-card {
+  @apply bg-white/95 dark:bg-slate-900/90 backdrop-blur-md border border-slate-200/85 dark:border-slate-800/90 shadow-sm;
+}
+
+.pb-safe {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+/* Barcode visual stripes helper */
+.barcode-bars {
+  background: repeating-linear-gradient(
+    90deg,
+    #0f172a 0px,
+    #0f172a 2px,
+    transparent 2px,
+    transparent 4px,
+    #0f172a 4px,
+    #0f172a 5px,
+    transparent 5px,
+    transparent 8px,
+    #0f172a 8px,
+    #0f172a 11px,
+    transparent 11px,
+    transparent 13px
+  );
+}
+
+/* Dynamic Print Rules for Thermal 80mm / 58mm & Office A4 / A5 */
+@media print {
+  body * {
+    visibility: hidden !important;
+  }
+  #fatora-print-area,
+  #fatora-print-area * {
+    visibility: visible !important;
+  }
+  #fatora-print-area {
+    position: fixed !important;
+    inset: 0 !important;
+    margin: 0 auto !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    box-shadow: none !important;
+    border: none !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    z-index: 99999 !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+}

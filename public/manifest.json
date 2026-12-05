@@ -1,0 +1,61 @@
+{
+  "id": "/fatora-pro/",
+  "name": "فاتورة برو — Fatora Pro Cloud Invoicing & ERP",
+  "short_name": "فاتورة برو",
+  "description": "نظام فوترة إلكترونية ضريبية متكامل (ZATCA TLV QR)، نقاط بيع POS، طباعة حرارية 80mm/58mm و A4، مخزون متعدد الفروع، صلاحيات موظفين، ومزامنة سحابية بين الكمبيوتر والجوال.",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "/fatora-pro/",
+  "scope": "/fatora-pro/",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
+  "orientation": "any",
+  "theme_color": "#0F766E",
+  "background_color": "#0B1120",
+  "categories": ["business", "finance", "productivity"],
+  "prefer_related_applications": false,
+  "icons": [
+    { "src": "./icons/icon-48x48.png", "sizes": "48x48", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/icon-72x72.png", "sizes": "72x72", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/icon-96x96.png", "sizes": "96x96", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/icon-128x128.png", "sizes": "128x128", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/icon-144x144.png", "sizes": "144x144", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/icon-152x152.png", "sizes": "152x152", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/icon-192x192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/icon-256x256.png", "sizes": "256x256", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/icon-384x384.png", "sizes": "384x384", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/icon-512x512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/maskable-192x192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "./icons/maskable-512x512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    {
+      "name": "نقطة البيع السريعة (POS)",
+      "short_name": "كاشير POS",
+      "description": "فتح شاشة الكاشير والبيع بالباركود فوراً",
+      "url": "./#pos",
+      "icons": [{ "src": "./icons/icon-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "إصدار فاتورة ضريبية",
+      "short_name": "فاتورة جديدة",
+      "description": "إنشاء فاتورة ضريبية بـ ZATCA QR فوراً",
+      "url": "./#invoices",
+      "icons": [{ "src": "./icons/icon-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "إعدادات الطباعة والطابعات",
+      "short_name": "الطابعات",
+      "description": "معاينة وطباعة الفواتير الحرارية و A4",
+      "url": "./#printer",
+      "icons": [{ "src": "./icons/icon-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "المساعد المالي الذكي (AI)",
+      "short_name": "الذكاء الاصطناعي",
+      "description": "إنشاء فاتورة بالصوت ومسح المصروفات بالكاميرا",
+      "url": "./#ai",
+      "icons": [{ "src": "./icons/icon-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ]
+}

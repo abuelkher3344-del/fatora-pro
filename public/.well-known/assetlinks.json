@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "io.github.abuelkher3344_del.fatorapro",
+      "sha256_cert_fingerprints": [
+        "7D:44:66:67:B2:05:E7:A8:CA:8B:3E:2E:08:D6:8F:FB:98:8B:9E:C2:38:82:57:49:FF:92:29:F0:FC:E5:6C:7D"
+      ]
+    }
+  }
+]

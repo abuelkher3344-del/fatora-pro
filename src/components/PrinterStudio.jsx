@@ -1,0 +1,342 @@
+import React, { useState, useMemo } from 'react';
+import {
+  Printer,
+  Bluetooth,
+  Usb,
+  Wifi,
+  Share2,
+  Zap,
+  CheckCircle2,
+  Sliders,
+} from 'lucide-react';
+import { useApp } from '../context/AppContext';
+import InvoiceDocumentView from './InvoiceDocumentView';
+import { generateZatcaTLVBase64 } from '../utils/zatcaQr';
+import {
+  connectBluetoothPrinter,
+  connectUSBPrinter,
+  buildEscPosReceiptBytes,
+  sendEscPosToHardware,
+  triggerSystemPrint,
+} from '../utils/escpos';
+import { buildWhatsAppInvoiceUrl } from '../utils/exportUtils';
+
+const PAPER_SIZES = [
+  { id: '80mm', ar: 'حراري 80mm (كاشير قياسي)', en: 'Thermal 80mm' },
+  { id: '58mm', ar: 'حراري 58mm (بلوتوث محمول)', en: 'Thermal 58mm' },
+  { id: 'A4', ar: 'مكتبي رسمي A4 (ليزر/حبر)', en: 'Office A4' },
+  { id: 'A5', ar: 'مكتبي مدمج A5', en: 'Compact A5' },
+];
+
+export default function PrinterStudio() {
+  const {
+    lang,
+    invoices,
+    company,
+    printerSettings,
+    updatePrinter,
+    selectedPrintInvoiceId,
+    setSelectedPrintInvoiceId,
+    hardwarePrinter,
+    setHardwarePrinter,
+    showToast,
+  } = useApp();
+
+  const [connecting, setConnecting] = useState(false);
+
+  const activeInvoice = useMemo(
+    () => invoices.find((i) => i.id === selectedPrintInvoiceId) || invoices[0] || null,
+    [invoices, selectedPrintInvoiceId]
+  );
+
+  const handlePairBluetooth = async () => {
+    setConnecting(true);
+    const res = await connectBluetoothPrinter();
+    setConnecting(false);
+    if (res.ok) {
+      setHardwarePrinter({ type: 'bluetooth', ...res });
+      updatePrinter({ connectionMode: 'bluetooth' });
+      showToast(`${lang === 'ar' ? 'تم اقتران الطابعة:' : 'Paired printer:'} ${res.deviceName}`);
+    } else {
+      showToast(res.error, 'info');
+    }
+  };
+
+  const handlePairUSB = async () => {
+    setConnecting(true);
+    const res = await connectUSBPrinter();
+    setConnecting(false);
+    if (res.ok) {
+      setHardwarePrinter({ type: 'usb', ...res });
+      updatePrinter({ connectionMode: 'usb' });
+      showToast(`${lang === 'ar' ? 'تم توصيل طابعة USB:' : 'Connected USB:'} ${res.deviceName}`);
+    } else {
+      showToast(res.error, 'info');
+    }
+  };
+
+  const handlePrintNow = async () => {
+    if (!activeInvoice) return;
+    if ((printerSettings.connectionMode === 'bluetooth' || printerSettings.connectionMode === 'usb') && hardwarePrinter) {
+      const tlv = generateZatcaTLVBase64({
+        sellerName: company.nameAr,
+        vatNumber: company.vatNumber,
+        timestamp: activeInvoice.date,
+        invoiceTotal: activeInvoice.total,
+        vatTotal: activeInvoice.vatAmount,
+      });
+      const bytes = buildEscPosReceiptBytes({ company, invoice: activeInvoice, printerSettings, tlvBase64: tlv });
+      const res = await sendEscPosToHardware(hardwarePrinter, bytes);
+      if (res.ok) {
+        showToast(lang === 'ar' ? 'تم إرسال أمر ESC/POS للطابعة الحرارية بنجاح!' : 'Sent ESC/POS job to thermal printer!');
+        return;
+      }
+      showToast(`${res.error} — ${lang === 'ar' ? 'جاري الطباعة عبر النظام' : 'Falling back to system print'}`, 'info');
+    }
+    triggerSystemPrint(printerSettings.paperSize, printerSettings.autoCopies);
+  };
+
+  return (
+    <div className="space-y-6 animate-slide-up">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 no-print">
+        <div>
+          <h1 className="text-2xl font-black text-slate-900 dark:text-white flex items-center gap-2.5">
+            <span className="w-10 h-10 rounded-2xl bg-gradient-to-br from-teal-600 to-cyan-600 text-white flex items-center justify-center shadow-md">
+              <Printer className="w-5 h-5" />
+            </span>
+            {lang === 'ar' ? 'إعدادات الطباعة والطابعات (Print Studio)' : 'Advanced Printer & Print Studio'}
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
+            {lang === 'ar'
+              ? 'معاينة فورية للفاتورة قبل الطباعة ودعم كامل لطابعات الكاشير الحرارية 80mm/58mm و A4/A5 والبلوتوث و WebUSB.'
+              : 'Live preview with 80mm/58mm thermal receipts, A4/A5 office printing, Web Bluetooth, and WebUSB ESC/POS support.'}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          {activeInvoice && (
+            <a
+              href={buildWhatsAppInvoiceUrl(activeInvoice, company, lang)}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs sm:text-sm"
+            >
+              <Share2 className="w-4 h-4" />
+              <span>{lang === 'ar' ? 'واتساب' : 'WhatsApp'}</span>
+            </a>
+          )}
+          <button
+            onClick={handlePrintNow}
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-gradient-to-r from-teal-600 to-emerald-600 hover:brightness-110 text-white font-black text-xs sm:text-sm shadow-lg"
+          >
+            {printerSettings.silentQuickPrint ? <Zap className="w-4 h-4 text-amber-300" /> : <Printer className="w-4 h-4" />}
+            <span>
+              {printerSettings.silentQuickPrint
+                ? lang === 'ar'
+                  ? 'طباعة سريعة فورية'
+                  : 'Quick Print Now'
+                : lang === 'ar'
+                ? 'طباعة / حفظ PDF'
+                : 'Print / Export PDF'}
+            </span>
+          </button>
+        </div>
+      </div>
+
+      {/* Split Layout: Controls + Live Preview */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+        {/* Left: Controls Panel */}
+        <div className="xl:col-span-5 space-y-4 no-print">
+          {/* Select Invoice to Preview */}
+          <div className="enterprise-card rounded-3xl p-5 space-y-3">
+            <label className="text-xs font-black text-slate-700 dark:text-slate-200">
+              {lang === 'ar' ? '📄 اختر الفاتورة للمعاينة والطباعة' : '📄 Select Invoice to Preview'}
+            </label>
+            <select
+              value={activeInvoice?.id || ''}
+              onChange={(e) => setSelectedPrintInvoiceId(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-extrabold"
+            >
+              {invoices.map((inv) => (
+                <option key={inv.id} value={inv.id}>
+                  {inv.number} — {inv.customerName} ({Number(inv.total).toFixed(2)} {inv.currency})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Paper Size & Hardware Connection */}
+          <div className="enterprise-card rounded-3xl p-5 space-y-4">
+            <h2 className="text-sm font-black flex items-center gap-2">
+              <Sliders className="w-4 h-4 text-teal-600" />
+              {lang === 'ar' ? 'نوع الورق واتصال الطابعة' : 'Paper Format & Hardware Connection'}
+            </h2>
+
+            <div className="grid grid-cols-2 gap-2">
+              {PAPER_SIZES.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => updatePrinter({ paperSize: p.id })}
+                  className={`p-3 rounded-2xl border-2 text-start text-xs font-extrabold transition ${
+                    printerSettings.paperSize === p.id
+                      ? 'border-teal-600 bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-300'
+                      : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  {p[lang]}
+                </button>
+              ))}
+            </div>
+
+            {/* Hardware Printer Connectors */}
+            <div className="grid grid-cols-3 gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => updatePrinter({ connectionMode: 'system' })}
+                className={`flex flex-col items-center gap-1.5 p-3 rounded-2xl border text-[11px] font-extrabold ${
+                  printerSettings.connectionMode === 'system'
+                    ? 'border-teal-600 bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300'
+                    : 'border-slate-200 dark:border-slate-800'
+                }`}
+              >
+                <Wifi className="w-4 h-4" />
+                <span>{lang === 'ar' ? 'النظام / Wi-Fi' : 'System / Wi-Fi'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={connecting}
+                onClick={handlePairBluetooth}
+                className={`flex flex-col items-center gap-1.5 p-3 rounded-2xl border text-[11px] font-extrabold ${
+                  printerSettings.connectionMode === 'bluetooth'
+                    ? 'border-teal-600 bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300'
+                    : 'border-slate-200 dark:border-slate-800'
+                }`}
+              >
+                <Bluetooth className="w-4 h-4 text-sky-500" />
+                <span>{lang === 'ar' ? 'بلوتوث' : 'Bluetooth'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={connecting}
+                onClick={handlePairUSB}
+                className={`flex flex-col items-center gap-1.5 p-3 rounded-2xl border text-[11px] font-extrabold ${
+                  printerSettings.connectionMode === 'usb'
+                    ? 'border-teal-600 bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300'
+                    : 'border-slate-200 dark:border-slate-800'
+                }`}
+              >
+                <Usb className="w-4 h-4 text-amber-500" />
+                <span>WebUSB</span>
+              </button>
+            </div>
+
+            {hardwarePrinter && (
+              <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>{lang === 'ar' ? 'طابعة متصلة:' : 'Connected:'} {hardwarePrinter.deviceName}</span>
+              </div>
+            )}
+          </div>
+
+          {/* Receipt & Layout Customization */}
+          <div className="enterprise-card rounded-3xl p-5 space-y-4">
+            <h2 className="text-sm font-black">{lang === 'ar' ? 'تخصيص تصميم الإيصال والفاتورة' : 'Receipt & Invoice Design'}</h2>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="text-[11px] font-bold text-slate-500">
+                  {lang === 'ar' ? `حجم الخط: ${printerSettings.fontSize}px` : `Font Size: ${printerSettings.fontSize}px`}
+                </label>
+                <input
+                  type="range"
+                  min={10}
+                  max={17}
+                  value={printerSettings.fontSize}
+                  onChange={(e) => updatePrinter({ fontSize: Number(e.target.value) })}
+                  className="w-full accent-teal-600 mt-1"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] font-bold text-slate-500">
+                  {lang === 'ar' ? 'عدد النسخ التلقائية' : 'Auto Copies'}
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={5}
+                  value={printerSettings.autoCopies}
+                  onChange={(e) => updatePrinter({ autoCopies: Math.max(1, Math.min(5, Number(e.target.value))) })}
+                  className="w-full mt-1 px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              {[
+                { key: 'showLogo', ar: 'إظهار الشعار', en: 'Show Logo' },
+                { key: 'showQR', ar: 'رمز ZATCA QR', en: 'ZATCA QR Code' },
+                { key: 'showBarcode', ar: 'إظهار الباركود', en: 'Show Barcode' },
+                { key: 'showStamp', ar: 'الختم الرقمي', en: 'Company Stamp' },
+                { key: 'showSignature', ar: 'التوقيع الإلكتروني', en: 'Digital Signature' },
+                { key: 'silentQuickPrint', ar: 'الطباعة السريعة', en: 'Quick Print Mode' },
+              ].map((opt) => (
+                <label
+                  key={opt.key}
+                  className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 cursor-pointer text-xs font-bold"
+                >
+                  <span>{opt[lang]}</span>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(printerSettings[opt.key])}
+                    onChange={(e) => updatePrinter({ [opt.key]: e.target.checked })}
+                    className="w-4 h-4 accent-teal-600 rounded"
+                  />
+                </label>
+              ))}
+            </div>
+
+            <div className="space-y-2">
+              <label className="text-[11px] font-bold text-slate-500">
+                {lang === 'ar' ? 'الرسالة الترحيبية أسفل الفاتورة (عربي)' : 'Receipt Footer Message (Arabic)'}
+              </label>
+              <input
+                type="text"
+                value={printerSettings.footerAr}
+                onChange={(e) => updatePrinter({ footerAr: e.target.value })}
+                className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs"
+              />
+              <label className="text-[11px] font-bold text-slate-500">
+                {lang === 'ar' ? 'الرسالة الترحيبية أسفل الفاتورة (إنجليزي)' : 'Receipt Footer Message (English)'}
+              </label>
+              <input
+                type="text"
+                dir="ltr"
+                value={printerSettings.footerEn}
+                onChange={(e) => updatePrinter({ footerEn: e.target.value })}
+                className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Right: Live Print Preview */}
+        <div className="xl:col-span-7">
+          <div className="rounded-3xl bg-slate-200/70 dark:bg-slate-900/60 border border-slate-300/70 dark:border-slate-800 p-4 sm:p-6">
+            <p className="text-center text-xs font-extrabold text-slate-500 mb-4 no-print">
+              👁️ {lang === 'ar' ? `معاينة الطباعة الحية — مقاس (${printerSettings.paperSize})` : `Live Print Preview — (${printerSettings.paperSize})`}
+            </p>
+            <InvoiceDocumentView
+              invoice={activeInvoice}
+              company={company}
+              printerSettings={printerSettings}
+              lang={lang}
+              showTlvInspector={true}
+            />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

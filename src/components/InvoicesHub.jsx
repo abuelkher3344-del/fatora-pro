@@ -1,0 +1,408 @@
+import React, { useState, useMemo } from 'react';
+import {
+  FileText,
+  Plus,
+  Printer,
+  Share2,
+  ArrowRightLeft,
+  CheckCircle2,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { useApp } from '../context/AppContext';
+import { DOC_TYPES, INVOICE_STATUS, PAYMENT_METHODS } from '../i18n/translations';
+import { CURRENCIES, formatMoney, buildWhatsAppInvoiceUrl } from '../utils/exportUtils';
+
+export default function InvoicesHub() {
+  const {
+    lang,
+    invoices,
+    customers,
+    products,
+    company,
+    createInvoice,
+    convertQuotationToInvoice,
+    markInvoicePaid,
+    openInPrintStudio,
+    showToast,
+  } = useApp();
+
+  const [filterType, setFilterType] = useState('ALL');
+  const [modalOpen, setModalOpen] = useState(false);
+
+  const [form, setForm] = useState({
+    type: 'tax_invoice',
+    customerId: customers[1]?.id || 'c-walkin',
+    currency: company.defaultCurrency || 'SAR',
+    vatRate: company.defaultVatRate ?? 15,
+    paymentMethod: 'transfer',
+    discountTotal: 0,
+    notes: '',
+    items: [
+      {
+        productId: products[0]?.id || '',
+        nameAr: products[0]?.nameAr || 'خدمة / منتج',
+        nameEn: products[0]?.nameEn || 'Item',
+        qty: 1,
+        price: products[0]?.price || 100,
+        discount: 0,
+      },
+    ],
+  });
+
+  const filtered = useMemo(
+    () => (filterType === 'ALL' ? invoices : invoices.filter((i) => i.type === filterType)),
+    [invoices, filterType]
+  );
+
+  const addLine = () => {
+    const p = products[0];
+    setForm((prev) => ({
+      ...prev,
+      items: [
+        ...prev.items,
+        { productId: p?.id || '', nameAr: p?.nameAr || '', nameEn: p?.nameEn || '', qty: 1, price: p?.price || 0, discount: 0 },
+      ],
+    }));
+  };
+
+  const updateLine = (idx, patch) => {
+    setForm((prev) => ({
+      ...prev,
+      items: prev.items.map((it, i) => (i === idx ? { ...it, ...patch } : it)),
+    }));
+  };
+
+  const removeLine = (idx) => {
+    setForm((prev) => ({ ...prev, items: prev.items.filter((_, i) => i !== idx) }));
+  };
+
+  const rawSub = form.items.reduce((s, i) => s + Number(i.qty || 0) * Number(i.price || 0) - Number(i.discount || 0), 0);
+  const netSub = Math.max(0, rawSub - Number(form.discountTotal || 0));
+  const vatAmt = Number(((netSub * Number(form.vatRate || 0)) / 100).toFixed(2));
+  const grandTotal = Number((netSub + vatAmt).toFixed(2));
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (!form.items.length) return;
+    const cust = customers.find((c) => c.id === form.customerId) || customers[0];
+    const created = await createInvoice({
+      ...form,
+      customerId: cust?.id || 'c-walkin',
+      customerName: cust?.name || (lang === 'ar' ? 'عميل نقدي' : 'Walk-in'),
+      customerPhone: cust?.phone || '',
+      customerVat: cust?.vatNumber || '',
+    });
+    setModalOpen(false);
+    showToast(`${lang === 'ar' ? 'تم إصدار المستند:' : 'Document issued:'} ${created.number}`);
+    openInPrintStudio(created.id);
+  };
+
+  return (
+    <div className="space-y-6 animate-slide-up">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-black text-slate-900 dark:text-white flex items-center gap-2.5">
+            <span className="w-10 h-10 rounded-2xl bg-gradient-to-br from-teal-600 to-sky-600 text-white flex items-center justify-center shadow-md">
+              <FileText className="w-5 h-5" />
+            </span>
+            {lang === 'ar' ? 'الفواتير والمستندات المحاسبية (ZATCA)' : 'Accounting Invoices & Documents'}
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
+            {lang === 'ar'
+              ? 'فواتير ضريبية ومبسطة بـ ZATCA TLV QR، عروض أسعار قابلة للتحويل، أوامر شراء، وإشعارات دائنة ومدينة.'
+              : 'ZATCA TLV QR Tax Invoices, Simplified Receipts, 1-Click Convertible Quotations, POs, Credit & Debit Notes.'}
+          </p>
+        </div>
+        <button
+          onClick={() => setModalOpen(true)}
+          className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-gradient-to-r from-teal-600 to-emerald-600 text-white font-extrabold text-xs sm:text-sm shadow-md self-start"
+        >
+          <Plus className="w-4 h-4" />
+          <span>{lang === 'ar' ? 'إصدار مستند جديد' : 'Create Document'}</span>
+        </button>
+      </div>
+
+      {/* Filter Tabs */}
+      <div className="flex flex-wrap gap-2">
+        <button
+          onClick={() => setFilterType('ALL')}
+          className={`px-3.5 py-2 rounded-xl text-xs font-extrabold ${
+            filterType === 'ALL'
+              ? 'bg-slate-900 dark:bg-teal-600 text-white'
+              : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
+          }`}
+        >
+          {lang === 'ar' ? `الكل (${invoices.length})` : `All (${invoices.length})`}
+        </button>
+        {Object.entries(DOC_TYPES).map(([k, v]) => (
+          <button
+            key={k}
+            onClick={() => setFilterType(k)}
+            className={`px-3.5 py-2 rounded-xl text-xs font-extrabold ${
+              filterType === k
+                ? 'bg-teal-600 text-white'
+                : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            {v[lang]}
+          </button>
+        ))}
+      </div>
+
+      {/* Documents List */}
+      <div className="enterprise-card rounded-3xl p-4 sm:p-5 overflow-x-auto">
+        <table className="w-full text-start text-xs sm:text-sm">
+          <thead>
+            <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
+              <th className="py-2.5 px-2 text-start">{lang === 'ar' ? 'رقم المستند' : 'Number'}</th>
+              <th className="py-2.5 px-2 text-start">{lang === 'ar' ? 'النوع' : 'Type'}</th>
+              <th className="py-2.5 px-2 text-start">{lang === 'ar' ? 'العميل' : 'Customer'}</th>
+              <th className="py-2.5 px-2 text-start">{lang === 'ar' ? 'التاريخ' : 'Date'}</th>
+              <th className="py-2.5 px-2 text-end">{lang === 'ar' ? 'الضريبة' : 'VAT'}</th>
+              <th className="py-2.5 px-2 text-end">{lang === 'ar' ? 'الإجمالي' : 'Total'}</th>
+              <th className="py-2.5 px-2 text-center">{lang === 'ar' ? 'الحالة' : 'Status'}</th>
+              <th className="py-2.5 px-2 text-end">{lang === 'ar' ? 'إجراءات' : 'Actions'}</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+            {filtered.map((inv) => {
+              const dm = DOC_TYPES[inv.type] || DOC_TYPES.tax_invoice;
+              const st = INVOICE_STATUS[inv.status] || INVOICE_STATUS.paid;
+              return (
+                <tr key={inv.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                  <td dir="ltr" className="py-3 px-2 font-mono font-extrabold text-start">{inv.number}</td>
+                  <td className="py-3 px-2">
+                    <span className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold ${dm.color}`}>{dm[lang]}</span>
+                  </td>
+                  <td className="py-3 px-2 font-bold">{inv.customerName}</td>
+                  <td className="py-3 px-2 text-slate-500 text-xs">{new Date(inv.date).toLocaleDateString(lang === 'ar' ? 'ar-SA' : 'en-GB')}</td>
+                  <td className="py-3 px-2 text-end tabular-nums text-slate-600 dark:text-slate-300">
+                    {formatMoney(inv.vatAmount, inv.currency, lang)}
+                  </td>
+                  <td className="py-3 px-2 text-end font-black tabular-nums">
+                    {formatMoney(inv.total, inv.currency, lang)}
+                  </td>
+                  <td className="py-3 px-2 text-center">
+                    <span className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold ${st.badge}`}>{st[lang]}</span>
+                  </td>
+                  <td className="py-3 px-2 text-end">
+                    <div className="inline-flex items-center gap-1.5">
+                      {inv.type === 'quotation' && (
+                        <button
+                          onClick={() => convertQuotationToInvoice(inv)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-violet-100 dark:bg-violet-950 text-violet-700 dark:text-violet-300 text-[11px] font-extrabold hover:bg-violet-200"
+                          title={lang === 'ar' ? 'تحويل لفاتورة ضريبية بضغطة زر' : 'Convert to Tax Invoice'}
+                        >
+                          <ArrowRightLeft className="w-3.5 h-3.5" />
+                          <span>{lang === 'ar' ? 'تحويل لفاتورة' : 'Convert'}</span>
+                        </button>
+                      )}
+                      {inv.status === 'overdue' && (
+                        <button
+                          onClick={() => markInvoicePaid(inv)}
+                          className="p-2 rounded-xl bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300"
+                          title={lang === 'ar' ? 'تسجيل السداد' : 'Mark Paid'}
+                        >
+                          <CheckCircle2 className="w-4 h-4" />
+                        </button>
+                      )}
+                      <button
+                        onClick={() => openInPrintStudio(inv.id)}
+                        className="p-2 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300"
+                        title={lang === 'ar' ? 'معاينة وطباعة ZATCA QR' : 'Print / Preview'}
+                      >
+                        <Printer className="w-4 h-4" />
+                      </button>
+                      <a
+                        href={buildWhatsAppInvoiceUrl(inv, company, lang)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300"
+                        title="WhatsApp"
+                      >
+                        <Share2 className="w-4 h-4" />
+                      </a>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Create Document Modal */}
+      {modalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
+          <form
+            onSubmit={handleSubmit}
+            className="w-full max-w-3xl bg-white dark:bg-slate-900 rounded-3xl p-5 sm:p-6 shadow-2xl space-y-5 my-auto max-h-[92vh] overflow-y-auto animate-pop-in"
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+              <h2 className="text-lg font-black">{lang === 'ar' ? 'إصدار مستند محاسبي جديد' : 'New Accounting Document'}</h2>
+              <button type="button" onClick={() => setModalOpen(false)} className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div>
+                <label className="text-[11px] font-bold text-slate-500">{lang === 'ar' ? 'نوع المستند' : 'Doc Type'}</label>
+                <select
+                  value={form.type}
+                  onChange={(e) => setForm({ ...form, type: e.target.value })}
+                  className="w-full mt-1 px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-extrabold"
+                >
+                  {Object.entries(DOC_TYPES).map(([k, v]) => (
+                    <option key={k} value={k}>{v[lang]}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="text-[11px] font-bold text-slate-500">{lang === 'ar' ? 'العميل' : 'Customer'}</label>
+                <select
+                  value={form.customerId}
+                  onChange={(e) => setForm({ ...form, customerId: e.target.value })}
+                  className="w-full mt-1 px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-extrabold"
+                >
+                  {customers.map((c) => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="text-[11px] font-bold text-slate-500">{lang === 'ar' ? 'العملة' : 'Currency'}</label>
+                <select
+                  value={form.currency}
+                  onChange={(e) => setForm({ ...form, currency: e.target.value })}
+                  className="w-full mt-1 px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-extrabold"
+                >
+                  {CURRENCIES.map((c) => (
+                    <option key={c.code} value={c.code}>{c.code} — {lang === 'ar' ? c.nameAr : c.nameEn}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="text-[11px] font-bold text-slate-500">{lang === 'ar' ? 'نسبة الضريبة (%)' : 'VAT Rate (%)'}</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={50}
+                  step="0.5"
+                  value={form.vatRate}
+                  onChange={(e) => setForm({ ...form, vatRate: Number(e.target.value) })}
+                  className="w-full mt-1 px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-extrabold"
+                />
+              </div>
+            </div>
+
+            {/* Line Items */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-black">{lang === 'ar' ? 'الأصناف والخدمات' : 'Line Items'}</span>
+                <button type="button" onClick={addLine} className="text-xs font-extrabold text-teal-600 hover:underline">
+                  + {lang === 'ar' ? 'إضافة سطر' : 'Add Line'}
+                </button>
+              </div>
+              {form.items.map((it, idx) => (
+                <div key={idx} className="grid grid-cols-12 gap-2 items-center bg-slate-50 dark:bg-slate-800/70 p-2.5 rounded-2xl">
+                  <select
+                    value={it.productId}
+                    onChange={(e) => {
+                      const p = products.find((pr) => pr.id === e.target.value);
+                      if (p) updateLine(idx, { productId: p.id, nameAr: p.nameAr, nameEn: p.nameEn, price: p.price });
+                    }}
+                    className="col-span-12 sm:col-span-5 px-2.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold"
+                  >
+                    {products.map((p) => (
+                      <option key={p.id} value={p.id}>{lang === 'ar' ? p.nameAr : p.nameEn}</option>
+                    ))}
+                  </select>
+                  <input
+                    type="number"
+                    min={1}
+                    value={it.qty}
+                    onChange={(e) => updateLine(idx, { qty: Math.max(1, Number(e.target.value)) })}
+                    placeholder="Qty"
+                    className="col-span-3 sm:col-span-2 px-2.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold text-center"
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={it.price}
+                    onChange={(e) => updateLine(idx, { price: Number(e.target.value) })}
+                    placeholder="Price"
+                    className="col-span-4 sm:col-span-2 px-2.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold text-end"
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    value={it.discount}
+                    onChange={(e) => updateLine(idx, { discount: Number(e.target.value) })}
+                    placeholder={lang === 'ar' ? 'خصم' : 'Disc'}
+                    className="col-span-4 sm:col-span-2 px-2.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold text-end"
+                  />
+                  <button type="button" onClick={() => removeLine(idx)} className="col-span-1 text-rose-500 flex justify-center">
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            {/* Payment + Discount + Summary */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center pt-3 border-t border-slate-100 dark:border-slate-800">
+              <div className="space-y-2.5">
+                <select
+                  value={form.paymentMethod}
+                  onChange={(e) => setForm({ ...form, paymentMethod: e.target.value })}
+                  className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold"
+                >
+                  {Object.entries(PAYMENT_METHODS).map(([k, v]) => (
+                    <option key={k} value={k}>{v[lang]}</option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  value={form.notes}
+                  onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                  placeholder={lang === 'ar' ? 'ملاحظات المستند (اختياري)...' : 'Document notes (optional)...'}
+                  className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs"
+                />
+              </div>
+
+              <div className="p-4 rounded-2xl bg-slate-900 text-white space-y-1 text-xs">
+                <div className="flex justify-between">
+                  <span>{lang === 'ar' ? 'قبل الضريبة:' : 'Subtotal:'}</span>
+                  <span>{formatMoney(netSub, form.currency, lang)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>{lang === 'ar' ? `الضريبة (${form.vatRate}%):` : `VAT (${form.vatRate}%):`}</span>
+                  <span>{formatMoney(vatAmt, form.currency, lang)}</span>
+                </div>
+                <div className="flex justify-between pt-2 border-t border-slate-700 text-sm font-black text-amber-300">
+                  <span>{lang === 'ar' ? 'الإجمالي النهائي:' : 'Grand Total:'}</span>
+                  <span>{formatMoney(grandTotal, form.currency, lang)}</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setModalOpen(false)} className="px-4 py-2.5 rounded-xl text-xs font-bold text-slate-500">
+                {lang === 'ar' ? 'إلغاء' : 'Cancel'}
+              </button>
+              <button
+                type="submit"
+                className="px-6 py-2.5 rounded-2xl bg-teal-600 hover:bg-teal-700 text-white font-extrabold text-xs sm:text-sm shadow-md"
+              >
+                {lang === 'ar' ? 'حفظ وإصدار مع ZATCA QR' : 'Issue with ZATCA QR'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

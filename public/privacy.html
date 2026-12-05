@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>سياسة الخصوصية | Privacy Policy — فاتورة برو (Fatora Pro)</title>
+    <style>
+      :root {
+        --primary: #0f766e;
+        --primary-dark: #115e59;
+        --bg: #f8fafc;
+        --card: #ffffff;
+        --text: #0f172a;
+        --muted: #475569;
+        --border: #e2e8f0;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: 'Segoe UI', Tahoma, Arial, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        line-height: 1.8;
+      }
+      .header {
+        background: linear-gradient(135deg, #0b1120 0%, #0f766e 100%);
+        color: #ffffff;
+        padding: 40px 20px;
+        text-align: center;
+      }
+      .header h1 { margin: 0 0 8px; font-size: 28px; }
+      .header p { margin: 0; opacity: 0.9; font-size: 14px; }
+      .container {
+        max-width: 900px;
+        margin: 28px auto 60px;
+        padding: 0 18px;
+      }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 18px;
+        padding: 28px 30px;
+        margin-bottom: 24px;
+        box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+      }
+      h2 {
+        color: var(--primary-dark);
+        border-bottom: 2px solid #ccfbf1;
+        padding-bottom: 8px;
+        margin-top: 0;
+      }
+      h3 { color: #0f172a; margin: 20px 0 8px; font-size: 17px; }
+      p, li { color: var(--muted); font-size: 15px; }
+      ul { padding-inline-start: 22px; }
+      .badge {
+        display: inline-block;
+        background: #ccfbf1;
+        color: #0f766e;
+        font-weight: 700;
+        font-size: 12px;
+        padding: 4px 12px;
+        border-radius: 999px;
+        margin-bottom: 12px;
+      }
+      .en-section { direction: ltr; text-align: left; }
+      .footer {
+        text-align: center;
+        color: #64748b;
+        font-size: 13px;
+        padding: 20px;
+      }
+      a { color: var(--primary); font-weight: 600; text-decoration: none; }
+      a:hover { text-decoration: underline; }
+    </style>
+  </head>
+  <body>
+    <header class="header">
+      <h1>فاتورة برو — Fatora Pro</h1>
+      <p>سياسة الخصوصية الرسمية | Official Privacy Policy (Google Play &amp; Web PWA)</p>
+    </header>
+
+    <main class="container">
+      <!-- Arabic Section -->
+      <section class="card" lang="ar" dir="rtl">
+        <span class="badge">آخر تحديث: ديسمبر 2026 • Package ID: io.github.abuelkher3344_del.fatorapro</span>
+        <h2>سياسة الخصوصية (النسخة العربية)</h2>
+        <p>
+          نحن في تطبيق <strong>فاتورة برو (Fatora Pro)</strong> نلتزم بحماية خصوصية بيانات منشأتك وعملائك ومستنداتك المالية بأعلى معايير الأمان. توضح هذه السياسة كيفية معالجة البيانات عند استخدام تطبيق الويب أو تطبيق أندرويد (TWA) على متجر Google Play.
+        </p>
+
+        <h3>1. التخزين المحلي أولاً (Local-First Architecture)</h3>
+        <ul>
+          <li>جميع الفواتير، الأصناف، المخزون، بيانات العملاء والموردين، المصروفات، الإقرارات الضريبية، وإعدادات المنشأة تُحفظ <strong>محلياً على جهازك فقط</strong> داخل قاعدة بيانات المتصفح (<code>IndexedDB</code> و <code>localStorage</code>).</li>
+          <li>لا يقوم مطور التطبيق بجمع أو بيع أو مشاركة بياناتك المالية أو فواتيرك على أي خوادم خارجية مملوكة للمطور.</li>
+        </ul>
+
+        <h3>2. المزامنة السحابية الاختيارية والنسخ الاحتياطي المشفّر</h3>
+        <ul>
+          <li>يوفر التطبيق خيار المزامنة السحابية بين الكمبيوتر والجوال عبر ربط حسابك الخاص في <strong>Firebase Realtime Database</strong> أو <strong>Supabase</strong> (اختياري بالكامل وتحت تحكمك الكامل).</li>
+          <li>يدعم التطبيق تصدير نسخ احتياطية مشفّرة بالكامل بمعيار <strong>AES-256-GCM</strong> بكلمة مرور يحددها المستخدم ولا يمكن لأي جهة فك تشفيرها بدونها.</li>
+        </ul>
+
+        <h3>3. الذكاء الاصطناعي (Gemini AI) ومفاتيح API</h3>
+        <ul>
+          <li>يعمل وضع المحاكاة الذكي (Smart Demo Mode) محلياً بالكامل دون إرسال أي بيانات للإنترنت.</li>
+          <li>في حال أدخل المستخدم مفتاح <strong>Google Gemini API</strong> الخاص به في صفحة الإعدادات، يُحفظ المفتاح محلياً في جهاز المستخدم فقط (<code>localStorage</code>)، ويُستخدم مباشرة للتواصل مع خوادم Google Gemini API عند طلب المستخدم تحليل نص فاتورة، مسح صورة إيصال (OCR)، أو تشغيل المستشار المالي الذكي، وذلك وفق سياسة خصوصية Google AI.</li>
+        </ul>
+
+        <h3>4. أذونات الجهاز (الكاميرا، البلوتوث، USB، والميكروفون)</h3>
+        <ul>
+          <li><strong>الكاميرا (Camera):</strong> تُستخدم فقط وبشكل اختياري عند طلبك مسح الباركود في شاشة الكاشير (POS) أو تصوير إيصال مصروفات؛ لا يتم تسجيل فيديو أو رفع صور دون أمر صريح منك.</li>
+          <li><strong>البلوتوث و USB (Bluetooth / WebUSB):</strong> تُستخدم فقط للاتصال المباشر بطابعات الفواتير الحرارية (ESC/POS) عند ضغطك على زر ربط الطابعة.</li>
+          <li><strong>الميكروفون (Microphone):</strong> يُستخدم فقط عند تفعيلك لزر الإملاء الصوتي لتحويل صوتك إلى فاتورة داخل المتصفح.</li>
+        </ul>
+
+        <h3>5. خصوصية الأطفال وحذف البيانات</h3>
+        <ul>
+          <li>التطبيق موجّه لأصحاب الأعمال والمتاجر والمحاسبين (فوق 18 عاماً) وليس موجهاً للأطفال دون 13 عاماً.</li>
+          <li>بما أن جميع بياناتك مخزنة محلياً على جهازك، يمكنك حذف كافة البيانات نهائياً في أي وقت عبر مسح بيانات التطبيق/المتصفح أو إلغاء تثبيت التطبيق.</li>
+        </ul>
+
+        <h3>6. التواصل والدعم</h3>
+        <p>
+          لأي استفسار يتعلق بالخصوصية أو الدعم الفني، يرجى التواصل عبر البريد الإلكتروني:
+          <a href="mailto:abuelkher3344@gmail.com">abuelkher3344@gmail.com</a>
+        </p>
+      </section>
+
+      <!-- English Section -->
+      <section class="card en-section" lang="en" dir="ltr">
+        <span class="badge">Last Updated: December 2026 • Package ID: io.github.abuelkher3344_del.fatorapro</span>
+        <h2>Privacy Policy (English Version)</h2>
+        <p>
+          <strong>Fatora Pro (فاتورة برو)</strong> respects your business privacy and financial confidentiality. This Privacy Policy describes how data is handled when using our Progressive Web App (PWA) and Android Trusted Web Activity (TWA) distributed via Google Play.
+        </p>
+
+        <h3>1. Local-First Data Storage</h3>
+        <ul>
+          <li>All invoices, ZATCA QR payloads, inventory records, customer/supplier ledgers, expenses, VAT reports, and company branding (logo, stamp, e-signature) are stored <strong>locally on your device</strong> using browser storage (<code>IndexedDB</code> and <code>localStorage</code>).</li>
+          <li>The developer does not collect, access, sell, or share your financial records on developer-controlled servers.</li>
+        </ul>
+
+        <h3>2. Optional Cloud Sync &amp; AES-256 Encrypted Backups</h3>
+        <ul>
+          <li>Users may optionally configure their own <strong>Firebase Realtime Database</strong> or <strong>Supabase</strong> endpoint to sync data between their PC and Mobile devices. All synced endpoints remain solely under the user's own account and control.</li>
+          <li>Exported encrypted backups use client-side <strong>AES-256-GCM</strong> encryption protected by a user-chosen password.</li>
+        </ul>
+
+        <h3>3. Optional Gemini AI Features</h3>
+        <ul>
+          <li>Built-in Smart Demo Mode operates entirely offline/locally without transmitting data.</li>
+          <li>If you choose to enter your personal <strong>Google Gemini API Key</strong> in Settings, the key is stored strictly on your local device (<code>localStorage</code>). Only when you trigger an AI action (Invoice Dictation, Receipt OCR, or AI CFO Analysis) is the relevant prompt or receipt image sent directly from your browser to Google's Gemini API under Google's privacy terms.</li>
+        </ul>
+
+        <h3>4. Device Permissions</h3>
+        <ul>
+          <li><strong>Camera:</strong> Used strictly on-demand when scanning product barcodes in POS mode or capturing vendor receipts.</li>
+          <li><strong>Bluetooth / USB:</strong> Used solely to send ESC/POS print commands to user-selected thermal receipt printers.</li>
+          <li><strong>Microphone:</strong> Used strictly when you tap Voice Dictation to convert speech into an invoice draft.</li>
+        </ul>
+
+        <h3>5. Children's Privacy &amp; Data Deletion</h3>
+        <ul>
+          <li>Fatora Pro is a business accounting &amp; POS application intended for adults and businesses, not directed at children under 13.</li>
+          <li>Because your data resides locally on your device, you maintain full control and may permanently erase all data at any time by clearing app/site storage or uninstalling the app.</li>
+        </ul>
+
+        <h3>6. Contact Information</h3>
+        <p>
+          For privacy questions or support requests, please contact:
+          <a href="mailto:abuelkher3344@gmail.com">abuelkher3344@gmail.com</a>
+        </p>
+      </section>
+    </main>
+
+    <footer class="footer">
+      &copy; 2026 Fatora Pro (فاتورة برو) — <a href="./">العودة إلى التطبيق | Back to App</a>
+    </footer>
+  </body>
+</html>

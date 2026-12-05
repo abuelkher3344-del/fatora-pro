@@ -1,0 +1,87 @@
+export const CURRENCIES = [
+  { code: 'SAR', symbolAr: 'ر.س', symbolEn: 'SAR', nameAr: 'ريال سعودي', nameEn: 'Saudi Riyal' },
+  { code: 'EGP', symbolAr: 'ج.م', symbolEn: 'EGP', nameAr: 'جنيه مصري', nameEn: 'Egyptian Pound' },
+  { code: 'AED', symbolAr: 'د.إ', symbolEn: 'AED', nameAr: 'درهم إماراتي', nameEn: 'UAE Dirham' },
+  { code: 'KWD', symbolAr: 'د.ك', symbolEn: 'KWD', nameAr: 'دينار كويتي', nameEn: 'Kuwaiti Dinar' },
+  { code: 'QAR', symbolAr: 'ر.ق', symbolEn: 'QAR', nameAr: 'ريال قطري', nameEn: 'Qatari Riyal' },
+  { code: 'USD', symbolAr: '$', symbolEn: 'USD', nameAr: 'دولار أمريكي', nameEn: 'US Dollar' },
+  { code: 'EUR', symbolAr: '€', symbolEn: 'EUR', nameAr: 'يورو', nameEn: 'Euro' },
+];
+
+export function formatMoney(amount, currency = 'SAR', lang = 'ar') {
+  const num = Number(amount || 0);
+  const formatted = num.toLocaleString(lang === 'ar' ? 'en-US' : 'en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  const curr = CURRENCIES.find((c) => c.code === currency) || CURRENCIES[0];
+  return lang === 'ar' ? `${formatted} ${curr.symbolAr}` : `${curr.symbolEn} ${formatted}`;
+}
+
+export function exportToExcelCSV(filename, headers, rows) {
+  const escapeCell = (val) => {
+    const s = String(val ?? '').replace(/"/g, '""');
+    return `"${s}"`;
+  };
+  const csvLines = [
+    headers.map(escapeCell).join(','),
+    ...rows.map((row) => row.map(escapeCell).join(',')),
+  ];
+  // UTF-8 BOM guarantees clean Arabic rendering in Microsoft Excel
+  const blob = new Blob(['\uFEFF' + csvLines.join('\r\n')], {
+    type: 'text/csv;charset=utf-8;',
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename.endsWith('.csv') ? filename : `${filename}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+export function buildWhatsAppInvoiceUrl(invoice, company, lang = 'ar') {
+  const itemsText = (invoice.items || [])
+    .map(
+      (it, i) =>
+        `${i + 1}. ${lang === 'ar' ? it.nameAr : it.nameEn || it.nameAr} (${it.qty} × ${Number(it.price).toFixed(2)})`
+    )
+    .join('\n');
+
+  const msgAr = [
+    `مرحباً ${invoice.customerName || 'عميلنا العزيز'} 👋`,
+    `إليك تفاصيل المستند الصادر من *${company.nameAr}*:`,
+    `📄 رقم المستند: *${invoice.number}*`,
+    `📅 التاريخ: ${new Date(invoice.date).toLocaleDateString('ar-SA')}`,
+    `-------------------`,
+    itemsText,
+    `-------------------`,
+    `💰 الإجمالي قبل الضريبة: ${Number(invoice.subtotal || 0).toFixed(2)} ${invoice.currency}`,
+    `🧾 ضريبة القيمة المضافة (${invoice.vatRate ?? 15}%): ${Number(invoice.vatAmount || 0).toFixed(2)} ${invoice.currency}`,
+    `✅ *الإجمالي المستحق: ${Number(invoice.total || 0).toFixed(2)} ${invoice.currency}*`,
+    company.iban ? `🏦 الآيبان للتحويل: ${company.iban}` : '',
+    `شكراً لتعاملكم معنا!`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const msgEn = [
+    `Hello ${invoice.customerName || 'Valued Customer'} 👋`,
+    `Here are the details of your document from *${company.nameEn || company.nameAr}*:`,
+    `📄 Reference: *${invoice.number}*`,
+    `📅 Date: ${new Date(invoice.date).toLocaleDateString('en-GB')}`,
+    `-------------------`,
+    itemsText,
+    `-------------------`,
+    `💰 Subtotal: ${Number(invoice.subtotal || 0).toFixed(2)} ${invoice.currency}`,
+    `🧾 VAT (${invoice.vatRate ?? 15}%): ${Number(invoice.vatAmount || 0).toFixed(2)} ${invoice.currency}`,
+    `✅ *Grand Total: ${Number(invoice.total || 0).toFixed(2)} ${invoice.currency}*`,
+    company.iban ? `🏦 Bank IBAN: ${company.iban}` : '',
+    `Thank you for your business!`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const phone = (invoice.customerPhone || '').replace(/[^\d]/g, '');
+  const text = encodeURIComponent(lang === 'ar' ? msgAr : msgEn);
+  return phone ? `https://wa.me/${phone}?text=${text}` : `https://wa.me/?text=${text}`;
+}
