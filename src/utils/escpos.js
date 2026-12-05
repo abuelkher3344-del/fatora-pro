@@ -174,7 +174,7 @@ export function triggerSystemPrint(paperSize = 'A4', copies = 1, docTitle = '') 
     document.head.appendChild(styleEl);
   }
 
-  let pageRule = '@page { size: A4 portrait; margin: 7mm; }';
+  let pageRule = '@page { size: A4 portrait; margin: 6mm; }';
   let areaRule = '#fatora-print-area { width: 100% !important; max-width: 100% !important; }';
 
   if (paperSize === 'A5') {

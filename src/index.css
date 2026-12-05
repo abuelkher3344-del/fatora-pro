@@ -59,6 +59,11 @@
 
 /* Bulletproof Print Rules for Thermal 80mm / 58mm & Office A4 / A5 (Never Blank White Page) */
 @media print {
+  @page {
+    size: A4 portrait;
+    margin: 6mm;
+  }
+
   *,
   *::before,
   *::after {

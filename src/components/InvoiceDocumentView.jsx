@@ -99,7 +99,7 @@ export default function InvoiceDocumentView({
         className={`mx-auto w-full ${containerWidth} bg-white text-slate-900 shadow-xl print:shadow-none print:overflow-visible ${
           isThermal
             ? 'font-mono rounded-2xl border border-slate-300 overflow-hidden print:border-0 print:rounded-none'
-            : `rounded-2xl print:rounded-none p-1.5 sm:p-2 border-2 ${
+            : `rounded-2xl print:rounded-none p-1.5 sm:p-2 print:p-1.5 border-2 ${
                 isCreditNote ? 'border-rose-800/85' : 'border-slate-800/85'
               }`
         }`}
@@ -117,37 +117,37 @@ export default function InvoiceDocumentView({
           {/* Top Executive Accent Bar (A4 / A5) */}
           {!isThermal && (
             <div
-              className={`h-2 w-full bg-gradient-to-l ${
+              className={`h-2 print:h-1.5 w-full bg-gradient-to-l ${
                 isCreditNote ? 'from-rose-700 via-rose-600 to-red-500' : 'from-teal-800 via-teal-600 to-emerald-500'
               }`}
             />
           )}
 
-          <div className={isThermal ? '' : 'p-5 sm:p-7'}>
+          <div className={isThermal ? '' : 'p-5 sm:p-6 print:p-4'}>
             {/* Header: Dynamic Company Identity + Structured Header Boxes */}
             <div
               className={`flex ${
-                isThermal ? 'flex-col items-center text-center gap-2.5' : 'flex-col sm:flex-row items-start justify-between gap-4'
-              } pb-4 border-b-2 ${isThermal ? 'border-dashed border-slate-300' : 'border-slate-200'}`}
+                isThermal ? 'flex-col items-center text-center gap-2.5' : 'flex-col 2xl:flex-row print:flex-row items-start justify-between gap-3.5 print:gap-3'
+              } pb-4 print:pb-2.5 border-b-2 ${isThermal ? 'border-dashed border-slate-300' : 'border-slate-200'}`}
             >
               {/* Seller Identity */}
-              <div className={`flex ${isThermal ? 'flex-col items-center' : 'items-start gap-3.5'} min-w-0`}>
+              <div className={`flex ${isThermal ? 'flex-col items-center' : 'items-start gap-3'} min-w-0`}>
                 {printerSettings?.showLogo &&
                   (company?.logoDataUrl ? (
                     <img
                       src={company.logoDataUrl}
                       alt={companyDisplayAr}
-                      className={`${isThermal ? 'w-16 h-16' : 'w-20 h-20'} rounded-2xl object-contain border border-slate-200 bg-white p-1 shadow-xs shrink-0`}
+                      className={`${isThermal ? 'w-16 h-16' : 'w-20 h-20 print:w-16 print:h-16'} rounded-2xl object-contain border border-slate-200 bg-white p-1 shadow-xs shrink-0`}
                     />
                   ) : (
                     <div
                       className={`${
-                        isThermal ? 'w-12 h-12' : 'w-16 h-16'
+                        isThermal ? 'w-12 h-12' : 'w-16 h-16 print:w-14 print:h-14'
                       } rounded-2xl bg-gradient-to-br ${
                         isCreditNote ? 'from-rose-700 to-red-600' : 'from-teal-700 to-emerald-600'
                       } text-white flex items-center justify-center shadow-sm shrink-0`}
                     >
-                      <Building2 className={isThermal ? 'w-6 h-6' : 'w-8 h-8'} />
+                      <Building2 className={isThermal ? 'w-6 h-6' : 'w-8 h-8 print:w-7 print:h-7'} />
                     </div>
                   ))}
 
@@ -189,7 +189,7 @@ export default function InvoiceDocumentView({
               </div>
 
               {/* Structured Header Boxes: Document Title + Invoice No Box + English Date Box + Cash/Credit Box */}
-              <div className={isThermal ? 'w-full pt-2.5 border-t border-dashed border-slate-200 space-y-2' : 'w-full sm:w-auto sm:min-w-[290px] space-y-2 shrink-0'}>
+              <div className={isThermal ? 'w-full pt-2.5 border-t border-dashed border-slate-200 space-y-2' : 'w-full 2xl:w-auto 2xl:min-w-[285px] print:w-auto print:min-w-[285px] space-y-1.5 shrink-0'}>
                 <div className={isThermal ? 'text-center' : 'text-center'}>
                   <span
                     className={`inline-block w-full px-3.5 py-1.5 rounded-xl bg-gradient-to-l ${
@@ -283,10 +283,10 @@ export default function InvoiceDocumentView({
 
             {/* Dedicated Customer Information Card (Code, Name, Phone, VAT, Detailed Address, Postal Code) */}
             <div
-              className={`my-3.5 ${
+              className={`my-3.5 print:my-2.5 ${
                 isThermal
                   ? 'py-2.5 border-y border-dashed border-slate-300 space-y-1'
-                  : 'p-3.5 rounded-xl bg-slate-50/90 border border-slate-200 flex flex-wrap items-start justify-between gap-3'
+                  : 'p-3.5 print:p-2.5 rounded-xl bg-slate-50/90 border border-slate-200 flex flex-wrap items-start justify-between gap-3'
               } text-[0.86em]`}
             >
               <div className="space-y-1">
@@ -353,7 +353,7 @@ export default function InvoiceDocumentView({
             </div>
 
             {/* Structured Numbered Items Table (م / #) with Soft Cell Dividers & Calm Zebra Striping */}
-            <div className="my-4">
+            <div className="my-4 print:my-2.5">
               <table
                 className={`w-full text-start border-collapse ${
                   isThermal ? '' : 'border border-slate-200/95 rounded-xl overflow-hidden'
@@ -368,35 +368,35 @@ export default function InvoiceDocumentView({
                     }
                   >
                     <th
-                      className={`py-2.5 ${
+                      className={`py-2.5 print:py-1.5 ${
                         isThermal ? 'pe-1 text-center w-6' : 'px-2.5 text-center w-10 border border-slate-700/80'
                       }`}
                     >
                       {isAr ? 'م' : '#'}
                     </th>
                     <th
-                      className={`py-2.5 ${
+                      className={`py-2.5 print:py-1.5 ${
                         isThermal ? 'pe-1.5 text-start' : 'px-3 text-start border border-slate-700/80'
                       }`}
                     >
                       {isAr ? 'البيان / الصنف' : 'Description / Item'}
                     </th>
                     <th
-                      className={`py-2.5 ${
+                      className={`py-2.5 print:py-1.5 ${
                         isThermal ? 'px-1 text-center' : 'px-2.5 text-center border border-slate-700/80 w-16'
                       }`}
                     >
                       {isAr ? 'الكمية' : 'Qty'}
                     </th>
                     <th
-                      className={`py-2.5 ${
+                      className={`py-2.5 print:py-1.5 ${
                         isThermal ? 'px-1 text-end' : 'px-2.5 text-end border border-slate-700/80 w-24'
                       }`}
                     >
                       {isAr ? 'السعر' : 'Price'}
                     </th>
                     <th
-                      className={`py-2.5 ${
+                      className={`py-2.5 print:py-1.5 ${
                         isThermal ? 'ps-1 text-end' : 'px-3 text-end border border-slate-700/80 w-28'
                       }`}
                     >
@@ -420,14 +420,14 @@ export default function InvoiceDocumentView({
                       >
                         <td
                           dir="ltr"
-                          className={`py-2.5 text-center font-mono font-bold text-slate-500 ${
+                          className={`py-2.5 print:py-1.5 text-center font-mono font-bold text-slate-500 ${
                             isThermal ? 'pe-1' : 'px-2.5 border border-slate-200/80'
                           }`}
                         >
                           {idx + 1}
                         </td>
                         <td
-                          className={`py-2.5 font-bold text-slate-900 ${
+                          className={`py-2.5 print:py-1.5 font-bold text-slate-900 ${
                             isThermal ? 'pe-1.5' : 'px-3 border border-slate-200/80'
                           }`}
                         >
@@ -440,7 +440,7 @@ export default function InvoiceDocumentView({
                         </td>
                         <td
                           dir="ltr"
-                          className={`py-2.5 text-center font-mono font-extrabold tabular-nums ${
+                          className={`py-2.5 print:py-1.5 text-center font-mono font-extrabold tabular-nums ${
                             isThermal ? 'px-1' : 'px-2.5 border border-slate-200/80'
                           }`}
                         >
@@ -448,7 +448,7 @@ export default function InvoiceDocumentView({
                         </td>
                         <td
                           dir="ltr"
-                          className={`py-2.5 text-end font-mono tabular-nums text-slate-700 ${
+                          className={`py-2.5 print:py-1.5 text-end font-mono tabular-nums text-slate-700 ${
                             isThermal ? 'px-1' : 'px-2.5 border border-slate-200/80'
                           }`}
                         >
@@ -456,7 +456,7 @@ export default function InvoiceDocumentView({
                         </td>
                         <td
                           dir="ltr"
-                          className={`py-2.5 text-end font-mono font-black tabular-nums text-slate-900 ${
+                          className={`py-2.5 print:py-1.5 text-end font-mono font-black tabular-nums text-slate-900 ${
                             isThermal ? 'ps-1' : 'px-3 border border-slate-200/80'
                           }`}
                         >
@@ -471,8 +471,8 @@ export default function InvoiceDocumentView({
 
             {/* Totals Summary Card + ZATCA QR */}
             <div
-              className={`pt-3.5 border-t-2 border-slate-800/80 flex ${
-                isThermal ? 'flex-col items-center gap-3' : 'flex-row items-center justify-between gap-6'
+              className={`pt-3.5 print:pt-2.5 border-t-2 border-slate-800/80 flex ${
+                isThermal ? 'flex-col items-center gap-3' : 'flex-row items-center justify-between gap-6 print:gap-4'
               }`}
             >
               {/* Totals */}
@@ -480,8 +480,8 @@ export default function InvoiceDocumentView({
                 className={`${
                   isThermal
                     ? 'w-full'
-                    : 'flex-1 max-w-xs ms-auto order-2 p-4 rounded-xl bg-slate-50 border border-slate-200'
-                } space-y-1.5 text-[0.88em]`}
+                    : 'flex-1 max-w-xs ms-auto order-2 p-4 print:p-3 rounded-xl bg-slate-50 border border-slate-200'
+                } space-y-1.5 print:space-y-1 text-[0.88em]`}
               >
                 <div className="flex justify-between">
                   <span className="text-slate-600 font-semibold">
@@ -540,16 +540,16 @@ export default function InvoiceDocumentView({
                   <img
                     src={qrDataUrl}
                     alt="ZATCA TLV QR Code"
-                    className={`${paper === '58mm' ? 'w-28 h-28' : 'w-32 h-32'} border-2 border-slate-200 rounded-2xl p-1.5 bg-white shadow-xs`}
+                    className={`${paper === '58mm' ? 'w-28 h-28' : 'w-32 h-32 print:w-24 print:h-24'} border-2 border-slate-200 rounded-2xl p-1.5 bg-white shadow-xs`}
                   />
-                  <span className="text-[0.72em] font-black text-teal-700 mt-1.5">ZATCA TLV Base64 QR ✓</span>
+                  <span className="text-[0.72em] font-black text-teal-700 mt-1.5 print:mt-1">ZATCA TLV Base64 QR ✓</span>
                 </div>
               )}
             </div>
 
             {/* Arabic / English Amount-in-Words (التفقيط) Card Right Below Grand Total */}
             <div
-              className={`mt-3.5 px-4 py-2.5 rounded-xl border text-center ${
+              className={`mt-3.5 print:mt-2.5 px-4 py-2.5 print:py-1.5 rounded-xl border text-center ${
                 isCreditNote
                   ? 'bg-rose-50/80 border-rose-200 text-rose-900'
                   : 'bg-teal-50/75 border-teal-200/90 text-teal-950'
@@ -563,24 +563,24 @@ export default function InvoiceDocumentView({
 
             {/* Bank IBAN + Stamp + Digital Signature (A4 / A5) */}
             {!isThermal && (
-              <div className="mt-4 pt-3.5 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
-                <div className="text-[0.82em] space-y-1">
+              <div className="mt-4 print:mt-2.5 pt-3.5 print:pt-2 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-4 print:gap-3 items-end">
+                <div className="text-[0.82em] space-y-1 print:space-y-0.5">
                   {company?.bankName && <p className="font-extrabold text-slate-800">🏦 {company.bankName}</p>}
                   {company?.iban && (
                     <p className="text-slate-600">
                       IBAN: <span dir="ltr" className="font-mono font-bold text-slate-900">{company.iban}</span>
                     </p>
                   )}
-                  {invoice.notes && <p className="text-slate-500 pt-1">📝 {invoice.notes}</p>}
+                  {invoice.notes && <p className="text-slate-500 pt-1 print:pt-0.5">📝 {invoice.notes}</p>}
                 </div>
 
                 <div className="flex items-center justify-end gap-4">
                   {printerSettings?.showStamp && (
                     <div className="text-center">
                       {company?.stampDataUrl ? (
-                        <img src={company.stampDataUrl} alt="Company Stamp" className="h-16 object-contain mx-auto" />
+                        <img src={company.stampDataUrl} alt="Company Stamp" className="h-16 print:h-12 object-contain mx-auto" />
                       ) : (
-                        <div className="w-16 h-16 rounded-full border-2 border-dashed border-teal-700/60 flex items-center justify-center text-[9px] font-black text-teal-800 text-center leading-tight p-1 rotate-[-8deg]">
+                        <div className="w-16 h-16 print:w-12 print:h-12 rounded-full border-2 border-dashed border-teal-700/60 flex items-center justify-center text-[9px] font-black text-teal-800 text-center leading-tight p-1 rotate-[-8deg]">
                           {isAr ? 'ختم المنشأة' : 'OFFICIAL STAMP'}
                         </div>
                       )}
@@ -590,9 +590,9 @@ export default function InvoiceDocumentView({
                   {printerSettings?.showSignature && (
                     <div className="text-center">
                       {company?.signatureDataUrl ? (
-                        <img src={company.signatureDataUrl} alt="Signature" className="h-14 max-w-[130px] object-contain mx-auto" />
+                        <img src={company.signatureDataUrl} alt="Signature" className="h-14 print:h-11 max-w-[130px] object-contain mx-auto" />
                       ) : (
-                        <div className="w-28 border-b border-slate-400 h-10" />
+                        <div className="w-28 border-b border-slate-400 h-10 print:h-7" />
                       )}
                       <p className="text-[0.72em] text-slate-500 font-bold mt-1">
                         {isAr ? 'التوقيع المعتمد' : 'Authorized Signature'}
@@ -605,8 +605,8 @@ export default function InvoiceDocumentView({
 
             {/* Barcode Strip */}
             {printerSettings?.showBarcode && (
-              <div className="mt-4 pt-3 border-t border-dashed border-slate-200 flex flex-col items-center">
-                <div className="barcode-bars h-8 w-44 opacity-85" />
+              <div className="mt-4 print:mt-2.5 pt-3 print:pt-2 border-t border-dashed border-slate-200 flex flex-col items-center">
+                <div className="barcode-bars h-8 print:h-6 w-44 opacity-85" />
                 <span dir="ltr" className="text-[0.72em] font-mono font-bold tracking-widest text-slate-600 mt-0.5">
                   {invoice.number}
                 </span>
@@ -614,9 +614,9 @@ export default function InvoiceDocumentView({
             )}
 
             {/* Customizable Detailed Footer (Bank Accounts, Warranty/Return Terms, Branch Contacts) Below Barcode */}
-            <div className="mt-3 pt-2.5 border-t border-slate-200/80 text-center space-y-1.5">
+            <div className="mt-3 print:mt-2 pt-2.5 print:pt-1.5 border-t border-slate-200/80 text-center space-y-1.5 print:space-y-1">
               {customFooterNotes && (
-                <div className="px-3 py-2 rounded-xl bg-slate-50/90 border border-slate-200/80 text-[0.78em] font-semibold text-slate-700 whitespace-pre-line leading-relaxed">
+                <div className="px-3 py-2 print:py-1.5 rounded-xl bg-slate-50/90 border border-slate-200/80 text-[0.78em] font-semibold text-slate-700 whitespace-pre-line leading-relaxed">
                   {customFooterNotes}
                 </div>
               )}
