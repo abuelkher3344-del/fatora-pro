@@ -12,6 +12,7 @@ import {
   Boxes,
   Settings,
   Phone,
+  RotateCcw,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { DOC_TYPES, INVOICE_STATUS } from '../i18n/translations';
@@ -34,10 +35,13 @@ export default function Dashboard() {
 
   const kpis = [
     {
-      labelAr: 'إجمالي المبيعات (شامل الضريبة)',
-      labelEn: 'Total Sales (Incl. VAT)',
+      labelAr: 'صافي المبيعات (شامل الضريبة)',
+      labelEn: 'Net Sales (Incl. VAT)',
       value: formatMoney(metrics.totalSales, currency, lang),
-      sub: `${metrics.salesCount} ${lang === 'ar' ? 'فاتورة مبيعات' : 'sales invoices'}`,
+      sub:
+        metrics.returnsCount > 0
+          ? `${metrics.salesCount} ${lang === 'ar' ? 'فاتورة' : 'bills'} • ${lang === 'ar' ? 'مرتجعات:' : 'Returns:'} -${formatMoney(metrics.returnsTotal, currency, lang)}`
+          : `${metrics.salesCount} ${lang === 'ar' ? 'فاتورة مبيعات' : 'sales invoices'}`,
       icon: TrendingUp,
       gradient: 'from-teal-600 to-emerald-600',
     },
@@ -138,6 +142,13 @@ export default function Dashboard() {
           >
             <FilePlus2 className="w-4 h-4" />
             <span>{lang === 'ar' ? 'فاتورة ضريبية جديدة' : 'New Invoice'}</span>
+          </button>
+          <button
+            onClick={() => navigateTo('returns')}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-rose-500/25 hover:bg-rose-500/40 border border-rose-300/30 text-white font-extrabold text-xs sm:text-sm transition"
+          >
+            <RotateCcw className="w-4 h-4 text-rose-200" />
+            <span>{lang === 'ar' ? 'المرتجعات' : 'Returns'}</span>
           </button>
           <button
             onClick={() => navigateTo('ai')}

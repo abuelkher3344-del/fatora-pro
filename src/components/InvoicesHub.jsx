@@ -13,6 +13,7 @@ import {
   User,
   ChevronDown,
   Search,
+  RotateCcw,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { DOC_TYPES, INVOICE_STATUS, PAYMENT_METHODS } from '../i18n/translations';
@@ -39,6 +40,9 @@ export default function InvoicesHub() {
     convertQuotationToInvoice,
     markInvoicePaid,
     openInPrintStudio,
+    openReturnForInvoice,
+    getInvoiceReturnSummary,
+    navigateTo,
     showToast,
   } = useApp();
 
@@ -220,13 +224,22 @@ export default function InvoicesHub() {
               : 'ZATCA TLV QR Tax Invoices, Simplified Receipts, 1-Click Convertible Quotations, POs, Credit & Debit Notes.'}
           </p>
         </div>
-        <button
-          onClick={openNewDocModal}
-          className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-gradient-to-r from-teal-600 to-emerald-600 text-white font-extrabold text-xs sm:text-sm shadow-md self-start"
-        >
-          <Plus className="w-4 h-4" />
-          <span>{lang === 'ar' ? 'إصدار مستند جديد' : 'Create Document'}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start">
+          <button
+            onClick={() => navigateTo('returns')}
+            className="inline-flex items-center gap-2 px-4 py-3 rounded-2xl bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 font-extrabold text-xs sm:text-sm transition"
+          >
+            <RotateCcw className="w-4 h-4" />
+            <span>{lang === 'ar' ? 'المرتجعات والإشعارات الدائنة' : 'Returns & Credit Notes'}</span>
+          </button>
+          <button
+            onClick={openNewDocModal}
+            className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-gradient-to-r from-teal-600 to-emerald-600 text-white font-extrabold text-xs sm:text-sm shadow-md"
+          >
+            <Plus className="w-4 h-4" />
+            <span>{lang === 'ar' ? 'إصدار مستند جديد' : 'Create Document'}</span>
+          </button>
+        </div>
       </div>
 
       {/* Filter Tabs */}
@@ -283,6 +296,8 @@ export default function InvoicesHub() {
         {filtered.map((inv) => {
           const dm = DOC_TYPES[inv.type] || DOC_TYPES.tax_invoice;
           const st = INVOICE_STATUS[inv.status] || INVOICE_STATUS.paid;
+          const isReturnable = inv.type === 'tax_invoice' || inv.type === 'simplified_invoice';
+          const retSummary = isReturnable ? getInvoiceReturnSummary(inv) : null;
           return (
             <div key={inv.id} className="enterprise-card rounded-2xl p-4 space-y-3">
               <div className="flex items-start justify-between gap-2">
@@ -290,6 +305,11 @@ export default function InvoicesHub() {
                   <div dir="ltr" className="font-mono font-black text-sm text-slate-900 dark:text-white text-start">
                     {inv.number}
                   </div>
+                  {inv.originalInvoiceNumber && (
+                    <div className="text-[11px] font-bold text-rose-600 mt-0.5">
+                      {lang === 'ar' ? `مرجع الفاتورة: #${inv.originalInvoiceNumber}` : `Ref Invoice: #${inv.originalInvoiceNumber}`}
+                    </div>
+                  )}
                   <div className="text-xs font-bold text-slate-700 dark:text-slate-200 mt-0.5">{inv.customerName}</div>
                   {inv.customerPhone && (
                     <div dir="ltr" className="text-[11px] font-mono text-slate-500 flex items-center gap-1 mt-0.5">
@@ -314,12 +334,21 @@ export default function InvoicesHub() {
                   <span className="mx-1.5">•</span>
                   <span>{lang === 'ar' ? 'ضريبة:' : 'VAT:'} {formatMoney(inv.vatAmount, inv.currency, lang)}</span>
                 </div>
-                <div className="font-black text-sm text-teal-700 dark:text-teal-400 tabular-nums">
-                  {formatMoney(inv.total, inv.currency, lang)}
+                <div className={`font-black text-sm tabular-nums ${inv.type === 'credit_note' ? 'text-rose-600 dark:text-rose-400' : 'text-teal-700 dark:text-teal-400'}`}>
+                  {inv.type === 'credit_note' ? '-' : ''}{formatMoney(inv.total, inv.currency, lang)}
                 </div>
               </div>
 
               <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                {isReturnable && !retSummary?.isFullyReturned && (
+                  <button
+                    onClick={() => openReturnForInvoice(inv.id)}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200/80 dark:border-rose-800 text-xs font-extrabold"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>{lang === 'ar' ? 'إنشاء مرتجع' : 'Return'}</span>
+                  </button>
+                )}
                 {inv.type === 'quotation' && (
                   <button
                     onClick={() => convertQuotationToInvoice(inv)}
@@ -380,9 +409,18 @@ export default function InvoicesHub() {
               {filtered.map((inv) => {
                 const dm = DOC_TYPES[inv.type] || DOC_TYPES.tax_invoice;
                 const st = INVOICE_STATUS[inv.status] || INVOICE_STATUS.paid;
+                const isReturnable = inv.type === 'tax_invoice' || inv.type === 'simplified_invoice';
+                const retSummary = isReturnable ? getInvoiceReturnSummary(inv) : null;
                 return (
                   <tr key={inv.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                    <td dir="ltr" className="py-3 px-2 font-mono font-extrabold text-start whitespace-nowrap">{inv.number}</td>
+                    <td className="py-3 px-2 whitespace-nowrap">
+                      <div dir="ltr" className="font-mono font-extrabold text-start">{inv.number}</div>
+                      {inv.originalInvoiceNumber && (
+                        <div className="text-[10px] font-bold text-rose-600">
+                          {lang === 'ar' ? `مرجع: #${inv.originalInvoiceNumber}` : `Ref: #${inv.originalInvoiceNumber}`}
+                        </div>
+                      )}
+                    </td>
                     <td className="py-3 px-2 whitespace-nowrap">
                       <span className={`inline-block whitespace-nowrap px-2.5 py-1 rounded-lg text-[11px] font-extrabold ${dm.color}`}>{dm[lang]}</span>
                     </td>
@@ -397,16 +435,26 @@ export default function InvoicesHub() {
                     </td>
                     <td className="py-3 px-2 text-slate-500 text-xs whitespace-nowrap">{new Date(inv.date).toLocaleDateString(lang === 'ar' ? 'ar-SA' : 'en-GB')}</td>
                     <td className="py-3 px-2 text-end tabular-nums text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                      {formatMoney(inv.vatAmount, inv.currency, lang)}
+                      {inv.type === 'credit_note' ? '-' : ''}{formatMoney(inv.vatAmount, inv.currency, lang)}
                     </td>
-                    <td className="py-3 px-2 text-end font-black tabular-nums whitespace-nowrap">
-                      {formatMoney(inv.total, inv.currency, lang)}
+                    <td className={`py-3 px-2 text-end font-black tabular-nums whitespace-nowrap ${inv.type === 'credit_note' ? 'text-rose-600 dark:text-rose-400' : ''}`}>
+                      {inv.type === 'credit_note' ? '-' : ''}{formatMoney(inv.total, inv.currency, lang)}
                     </td>
                     <td className="py-3 px-2 text-center whitespace-nowrap">
                       <span className={`inline-block whitespace-nowrap px-2.5 py-1 rounded-lg text-[11px] font-extrabold ${st.badge}`}>{st[lang]}</span>
                     </td>
                     <td className="py-3 px-2 text-end whitespace-nowrap">
                       <div className="inline-flex items-center gap-1.5">
+                        {isReturnable && !retSummary?.isFullyReturned && (
+                          <button
+                            onClick={() => openReturnForInvoice(inv.id)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200/80 dark:border-rose-800 text-[11px] font-extrabold hover:bg-rose-100 whitespace-nowrap"
+                            title={lang === 'ar' ? 'إنشاء مرتجع (إشعار دائن)' : 'Create Return / Credit Note'}
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            <span>{lang === 'ar' ? 'إنشاء مرتجع' : 'Return'}</span>
+                          </button>
+                        )}
                         {inv.type === 'quotation' && (
                           <button
                             onClick={() => convertQuotationToInvoice(inv)}

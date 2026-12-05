@@ -44,6 +44,7 @@ export default function InvoiceDocumentView({
 
   const paper = printerSettings?.paperSize || 'A4';
   const isThermal = paper === '80mm' || paper === '58mm';
+  const isCreditNote = invoice.type === 'credit_note';
   const fontSize = Number(printerSettings?.fontSize || (isThermal ? 12 : 13));
   const docMeta = DOC_TYPES[invoice.type] || DOC_TYPES.tax_invoice;
   const payMeta = PAYMENT_METHODS[invoice.paymentMethod] || PAYMENT_METHODS.cash;
@@ -74,7 +75,11 @@ export default function InvoiceDocumentView({
       >
         {/* Top Executive Accent Bar (A4 / A5) */}
         {!isThermal && (
-          <div className="h-2.5 w-full bg-gradient-to-l from-teal-700 via-teal-600 to-emerald-500" />
+          <div
+            className={`h-2.5 w-full bg-gradient-to-l ${
+              isCreditNote ? 'from-rose-700 via-rose-600 to-red-500' : 'from-teal-700 via-teal-600 to-emerald-500'
+            }`}
+          />
         )}
 
         <div className={isThermal ? 'p-4' : 'p-6 sm:p-8'}>
@@ -141,7 +146,11 @@ export default function InvoiceDocumentView({
             </div>
 
             <div className={isThermal ? 'w-full pt-2.5 border-t border-dashed border-slate-200' : 'text-end shrink-0'}>
-              <span className="inline-block px-3.5 py-1.5 rounded-xl bg-gradient-to-l from-teal-700 to-emerald-700 text-white font-black text-[0.86em] shadow-xs">
+              <span
+                className={`inline-block px-3.5 py-1.5 rounded-xl bg-gradient-to-l ${
+                  isCreditNote ? 'from-rose-700 to-red-600' : 'from-teal-700 to-emerald-700'
+                } text-white font-black text-[0.86em] shadow-xs`}
+              >
                 {docMeta.ar} | {docMeta.en}
               </span>
               <p className="font-black text-[1.05em] text-slate-900 mt-2 font-mono" dir="ltr">
@@ -155,6 +164,31 @@ export default function InvoiceDocumentView({
               </span>
             </div>
           </div>
+
+          {/* Credit Note Reference & Return Reason Banner */}
+          {isCreditNote && (invoice.originalInvoiceNumber || invoice.returnReason) && (
+            <div
+              className={`mt-4 ${
+                isThermal
+                  ? 'py-2 px-2.5 border border-dashed border-rose-400 rounded-lg bg-rose-50/70'
+                  : 'p-3.5 rounded-2xl bg-rose-50/90 border border-rose-200 flex flex-wrap items-center justify-between gap-2'
+              } text-[0.84em]`}
+            >
+              {invoice.originalInvoiceNumber && (
+                <div className="font-extrabold text-rose-900">
+                  {lang === 'ar' ? 'مرجع الفاتورة الأصلية:' : 'Original Invoice Ref:'}{' '}
+                  <span dir="ltr" className="font-mono font-black text-rose-700">
+                    #{invoice.originalInvoiceNumber}
+                  </span>
+                </div>
+              )}
+              {invoice.returnReason && (
+                <div className="text-rose-800 font-bold">
+                  {lang === 'ar' ? 'سبب الإرجاع:' : 'Return Reason:'} {invoice.returnReason}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Dedicated Customer Information Card (Name + Phone clearly displayed right underneath!) */}
           <div
@@ -280,9 +314,24 @@ export default function InvoiceDocumentView({
                 </span>
                 <span className="font-bold tabular-nums">{formatMoney(invoice.vatAmount, invoice.currency, lang)}</span>
               </div>
-              <div className="flex justify-between pt-2.5 border-t-2 border-slate-300 text-[1.15em] font-black text-teal-800">
-                <span>{lang === 'ar' ? 'الإجمالي المستحق:' : 'Grand Total:'}</span>
-                <span className="tabular-nums">{formatMoney(invoice.total, invoice.currency, lang)}</span>
+              <div
+                className={`flex justify-between pt-2.5 border-t-2 border-slate-300 text-[1.15em] font-black ${
+                  isCreditNote ? 'text-rose-700' : 'text-teal-800'
+                }`}
+              >
+                <span>
+                  {isCreditNote
+                    ? lang === 'ar'
+                      ? 'إجمالي الإشعار الدائن:'
+                      : 'Credit Note Total:'
+                    : lang === 'ar'
+                    ? 'الإجمالي المستحق:'
+                    : 'Grand Total:'}
+                </span>
+                <span className="tabular-nums">
+                  {isCreditNote ? '-' : ''}
+                  {formatMoney(invoice.total, invoice.currency, lang)}
+                </span>
               </div>
             </div>
 

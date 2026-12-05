@@ -3,7 +3,7 @@ export const DOC_TYPES = {
   simplified_invoice: { ar: 'فاتورة ضريبية مبسطة', en: 'Simplified Tax Invoice', prefix: 'POS', color: 'bg-sky-100 text-sky-800 dark:bg-sky-950/70 dark:text-sky-300' },
   quotation: { ar: 'عرض سعر', en: 'Quotation', prefix: 'QT', color: 'bg-violet-100 text-violet-800 dark:bg-violet-950/70 dark:text-violet-300' },
   purchase_order: { ar: 'أمر شراء', en: 'Purchase Order', prefix: 'PO', color: 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300' },
-  credit_note: { ar: 'إشعار دائن', en: 'Credit Note', prefix: 'CN', color: 'bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300' },
+  credit_note: { ar: 'إشعار دائن / مرتجع', en: 'Credit Note / Return', prefix: 'CN', color: 'bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300' },
   debit_note: { ar: 'إشعار مدين', en: 'Debit Note', prefix: 'DN', color: 'bg-orange-100 text-orange-800 dark:bg-orange-950/70 dark:text-orange-300' },
 };
 
@@ -19,6 +19,8 @@ export const INVOICE_STATUS = {
   partial: { ar: 'مدفوعة جزئياً', en: 'Partial', badge: 'bg-sky-100 text-sky-700 dark:bg-sky-950/70 dark:text-sky-300' },
   overdue: { ar: 'متأخرة السداد', en: 'Overdue', badge: 'bg-rose-100 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300' },
   draft: { ar: 'مسودة / عرض', en: 'Draft / Quote', badge: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300' },
+  partially_returned: { ar: 'مرتجع جزئياً', en: 'Partially Returned', badge: 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300' },
+  returned: { ar: 'مرتجع بالكامل', en: 'Fully Returned', badge: 'bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300' },
 };
 
 export const ROLES = {
@@ -27,21 +29,21 @@ export const ROLES = {
     en: 'General Manager (Full Access)',
     shortAr: 'مدير عام',
     shortEn: 'Admin',
-    permissions: ['dashboard', 'pos', 'invoices', 'inventory', 'parties', 'printer', 'reports', 'team', 'ai', 'settings'],
+    permissions: ['dashboard', 'pos', 'invoices', 'returns', 'inventory', 'parties', 'printer', 'reports', 'team', 'ai', 'settings'],
   },
   accountant: {
     ar: 'محاسب مالي وضريبي',
     en: 'Financial & Tax Accountant',
     shortAr: 'محاسب',
     shortEn: 'Accountant',
-    permissions: ['dashboard', 'invoices', 'inventory', 'parties', 'printer', 'reports', 'ai'],
+    permissions: ['dashboard', 'invoices', 'returns', 'inventory', 'parties', 'printer', 'reports', 'ai'],
   },
   cashier: {
     ar: 'كاشير / نقطة بيع',
     en: 'POS Cashier / Sales',
     shortAr: 'كاشير',
     shortEn: 'Cashier',
-    permissions: ['dashboard', 'pos', 'invoices', 'printer'],
+    permissions: ['dashboard', 'pos', 'invoices', 'returns', 'printer'],
   },
 };
 
@@ -53,6 +55,7 @@ export const UI_TEXT = {
       dashboard: 'لوحة التحكم',
       pos: 'نقطة البيع POS',
       invoices: 'الفواتير والمستندات',
+      returns: 'المرتجعات والإشعارات الدائنة',
       inventory: 'المخزون والفروع',
       parties: 'العملاء والمشتريات',
       printer: 'استوديو الطباعة',
@@ -65,6 +68,7 @@ export const UI_TEXT = {
       dashboard: 'الرئيسية',
       pos: 'الكاشير',
       invoices: 'الفواتير',
+      returns: 'المرتجعات',
       printer: 'الطباعة',
       ai: 'الذكاء',
     },
@@ -84,6 +88,7 @@ export const UI_TEXT = {
       dashboard: 'Dashboard',
       pos: 'POS Terminal',
       invoices: 'Invoices & Docs',
+      returns: 'Returns & Credit Notes',
       inventory: 'Branches & Stock',
       parties: 'CRM & Expenses',
       printer: 'Print Studio',
@@ -96,6 +101,7 @@ export const UI_TEXT = {
       dashboard: 'Home',
       pos: 'POS',
       invoices: 'Invoices',
+      returns: 'Returns',
       printer: 'Print',
       ai: 'AI CFO',
     },

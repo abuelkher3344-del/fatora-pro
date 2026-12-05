@@ -22,11 +22,12 @@ export default function ReportsTaxHub() {
   const [selectedPartyType, setSelectedPartyType] = useState('customer');
   const [selectedPartyId, setSelectedPartyId] = useState('');
 
-  // Top Selling Products computed live from sales invoices
+  // Top Selling Products computed live from sales invoices minus credit notes
   const topProducts = useMemo(() => {
     const map = new Map();
-    const salesInvs = invoices.filter((i) => i.type === 'tax_invoice' || i.type === 'simplified_invoice');
-    for (const inv of salesInvs) {
+    const relevantInvs = invoices.filter((i) => i.type === 'tax_invoice' || i.type === 'simplified_invoice' || i.type === 'credit_note');
+    for (const inv of relevantInvs) {
+      const sign = inv.type === 'credit_note' ? -1 : 1;
       for (const item of inv.items || []) {
         const key = item.productId || item.nameAr;
         const prev = map.get(key) || {
@@ -36,15 +37,19 @@ export default function ReportsTaxHub() {
           qtySold: 0,
           revenue: 0,
         };
-        prev.qtySold += Number(item.qty || 0);
-        prev.revenue += Number(item.qty || 0) * Number(item.price || 0) - Number(item.discount || 0);
+        prev.qtySold += sign * Number(item.qty || 0);
+        prev.revenue += sign * (Number(item.qty || 0) * Number(item.price || 0) - Number(item.discount || 0));
         map.set(key, prev);
       }
     }
-    return [...map.values()].sort((a, b) => b.revenue - a.revenue);
+    return [...map.values()]
+      .filter((p) => p.qtySold > 0 || p.revenue > 0)
+      .sort((a, b) => b.revenue - a.revenue);
   }, [invoices]);
 
   // Taxable sales & purchases excluding VAT
+  const grossSalesExclVat = Math.max(0, (metrics.grossSales ?? metrics.totalSales) - (metrics.grossOutputVat ?? metrics.outputVat));
+  const returnsExclVat = Math.max(0, (metrics.returnsTotal || 0) - (metrics.returnsVat || 0));
   const netSalesExclVat = Math.max(0, metrics.totalSales - metrics.outputVat);
   const netExpensesExclVat = Math.max(0, metrics.totalExpenses - metrics.inputVat);
   const profitMargin = netSalesExclVat > 0 ? ((metrics.netProfit / netSalesExclVat) * 100).toFixed(1) : '0.0';
@@ -113,7 +118,9 @@ export default function ReportsTaxHub() {
         ? ['البند الضريبي', 'المبلغ الخاضع للضريبة', 'قيمة الضريبة (VAT)', 'العملة']
         : ['Tax Line Item', 'Taxable Base', 'VAT Amount', 'Currency'],
       [
-        [isAr ? 'المبيعات الخاضعة للضريبة الأساسية (مخرجات)' : 'Standard Rated Sales (Output)', netSalesExclVat.toFixed(2), metrics.outputVat.toFixed(2), currency],
+        [isAr ? 'إجمالي المبيعات الخاضعة للضريبة (قبل المرتجعات)' : 'Gross Standard Rated Sales', grossSalesExclVat.toFixed(2), (metrics.grossOutputVat ?? metrics.outputVat).toFixed(2), currency],
+        [isAr ? 'المرتجعات والإشعارات الدائنة (تخفيض المبيعات والضريبة)' : 'Sales Returns & Credit Notes', (-returnsExclVat).toFixed(2), (-(metrics.returnsVat || 0)).toFixed(2), currency],
+        [isAr ? 'صافي المبيعات الخاضعة للضريبة (بعد المرتجعات)' : 'Net Standard Rated Sales (Output)', netSalesExclVat.toFixed(2), metrics.outputVat.toFixed(2), currency],
         [isAr ? 'المشتريات والمصروفات الخاضعة للضريبة (مدخلات)' : 'Standard Rated Purchases (Input)', netExpensesExclVat.toFixed(2), metrics.inputVat.toFixed(2), currency],
         [isAr ? 'صافي ضريبة القيمة المضافة المستحقة للسداد' : 'Net VAT Due / Payable', '-', metrics.netVatDue.toFixed(2), currency],
       ]
@@ -236,11 +243,22 @@ export default function ReportsTaxHub() {
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 <tr>
                   <td className="py-3 font-bold text-slate-800 dark:text-slate-200">
-                    {isAr ? '1. مبيعات خاضعة للنسبة الأساسية (ضريبة المخرجات)' : '1. Standard Rated Sales (Output VAT)'}
+                    {isAr ? '1أ. إجمالي المبيعات الخاضعة للضريبة (ضريبة المخرجات)' : '1a. Gross Standard Rated Sales (Output VAT)'}
                   </td>
-                  <td className="py-3 text-end font-mono">{formatMoney(netSalesExclVat, currency, lang)}</td>
+                  <td className="py-3 text-end font-mono">{formatMoney(grossSalesExclVat, currency, lang)}</td>
                   <td className="py-3 text-end font-mono font-bold text-emerald-600">
-                    +{formatMoney(metrics.outputVat, currency, lang)}
+                    +{formatMoney(metrics.grossOutputVat ?? metrics.outputVat, currency, lang)}
+                  </td>
+                </tr>
+                <tr>
+                  <td className="py-3 font-bold text-rose-700 dark:text-rose-400">
+                    {isAr ? `1ب. المرتجعات والإشعارات الدائنة (${metrics.returnsCount || 0})` : `1b. Sales Returns & Credit Notes (${metrics.returnsCount || 0})`}
+                  </td>
+                  <td className="py-3 text-end font-mono text-rose-600">
+                    -{formatMoney(returnsExclVat, currency, lang)}
+                  </td>
+                  <td className="py-3 text-end font-mono font-bold text-rose-600">
+                    -{formatMoney(metrics.returnsVat || 0, currency, lang)}
                   </td>
                 </tr>
                 <tr>

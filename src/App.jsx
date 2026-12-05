@@ -5,6 +5,8 @@ import Layout from './components/Layout';
 import Dashboard from './components/Dashboard';
 import POSTerminal from './components/POSTerminal';
 import InvoicesHub from './components/InvoicesHub';
+import ReturnsHub from './components/ReturnsHub';
+import ReturnInvoiceModal from './components/ReturnInvoiceModal';
 import InventoryBranches from './components/InventoryBranches';
 import PartiesExpenses from './components/PartiesExpenses';
 import PrinterStudio from './components/PrinterStudio';
@@ -62,6 +64,8 @@ function AppShell() {
         return <POSTerminal />;
       case 'invoices':
         return <InvoicesHub />;
+      case 'returns':
+        return <ReturnsHub />;
       case 'inventory':
         return <InventoryBranches />;
       case 'parties':
@@ -82,7 +86,12 @@ function AppShell() {
     }
   };
 
-  return <Layout>{renderPage()}</Layout>;
+  return (
+    <>
+      <Layout>{renderPage()}</Layout>
+      <ReturnInvoiceModal />
+    </>
+  );
 }
 
 export default function App() {

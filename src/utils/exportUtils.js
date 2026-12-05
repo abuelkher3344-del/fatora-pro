@@ -49,10 +49,16 @@ export function buildWhatsAppInvoiceUrl(invoice, company, lang = 'ar') {
     )
     .join('\n');
 
+  const isCreditNote = invoice.type === 'credit_note';
+
   const msgAr = [
     `مرحباً ${invoice.customerName || 'عميلنا العزيز'} 👋`,
-    `إليك تفاصيل المستند الصادر من *${companyLabelAr}*:`,
-    `📄 رقم المستند: *${invoice.number}*`,
+    isCreditNote
+      ? `إليك إشعار الدائن (فاتورة المرتجع) الصادر من *${companyLabelAr}*:`
+      : `إليك تفاصيل المستند الصادر من *${companyLabelAr}*:`,
+    `📄 رقم ${isCreditNote ? 'الإشعار الدائن' : 'المستند'}: *${invoice.number}*`,
+    invoice.originalInvoiceNumber ? `🔁 مرجع الفاتورة الأصلية: #${invoice.originalInvoiceNumber}` : '',
+    invoice.returnReason ? `📝 سبب الإرجاع: ${invoice.returnReason}` : '',
     `📅 التاريخ: ${new Date(invoice.date).toLocaleDateString('ar-SA')}`,
     invoice.customerPhone ? `📞 هاتف العميل: ${invoice.customerPhone}` : '',
     `-------------------`,
@@ -60,8 +66,10 @@ export function buildWhatsAppInvoiceUrl(invoice, company, lang = 'ar') {
     `-------------------`,
     `💰 الإجمالي قبل الضريبة: ${Number(invoice.subtotal || 0).toFixed(2)} ${invoice.currency}`,
     `🧾 ضريبة القيمة المضافة (${invoice.vatRate ?? 15}%): ${Number(invoice.vatAmount || 0).toFixed(2)} ${invoice.currency}`,
-    `✅ *الإجمالي المستحق: ${Number(invoice.total || 0).toFixed(2)} ${invoice.currency}*`,
-    company?.iban ? `🏦 الآيبان للتحويل: ${company.iban}` : '',
+    isCreditNote
+      ? `↩️ *إجمالي المرتجع (الإشعار الدائن): ${Number(invoice.total || 0).toFixed(2)} ${invoice.currency}*`
+      : `✅ *الإجمالي المستحق: ${Number(invoice.total || 0).toFixed(2)} ${invoice.currency}*`,
+    !isCreditNote && company?.iban ? `🏦 الآيبان للتحويل: ${company.iban}` : '',
     company?.footerAr || `شكراً لتعاملكم معنا!`,
   ]
     .filter(Boolean)
@@ -69,8 +77,12 @@ export function buildWhatsAppInvoiceUrl(invoice, company, lang = 'ar') {
 
   const msgEn = [
     `Hello ${invoice.customerName || 'Valued Customer'} 👋`,
-    `Here are the details of your document from *${companyLabelEn}*:`,
+    isCreditNote
+      ? `Here is your Credit Note (Sales Return) from *${companyLabelEn}*:`
+      : `Here are the details of your document from *${companyLabelEn}*:`,
     `📄 Reference: *${invoice.number}*`,
+    invoice.originalInvoiceNumber ? `🔁 Original Invoice: #${invoice.originalInvoiceNumber}` : '',
+    invoice.returnReason ? `📝 Reason: ${invoice.returnReason}` : '',
     `📅 Date: ${new Date(invoice.date).toLocaleDateString('en-GB')}`,
     invoice.customerPhone ? `📞 Customer Phone: ${invoice.customerPhone}` : '',
     `-------------------`,
@@ -78,8 +90,10 @@ export function buildWhatsAppInvoiceUrl(invoice, company, lang = 'ar') {
     `-------------------`,
     `💰 Subtotal: ${Number(invoice.subtotal || 0).toFixed(2)} ${invoice.currency}`,
     `🧾 VAT (${invoice.vatRate ?? 15}%): ${Number(invoice.vatAmount || 0).toFixed(2)} ${invoice.currency}`,
-    `✅ *Grand Total: ${Number(invoice.total || 0).toFixed(2)} ${invoice.currency}*`,
-    company?.iban ? `🏦 Bank IBAN: ${company.iban}` : '',
+    isCreditNote
+      ? `↩️ *Credit Note Total: ${Number(invoice.total || 0).toFixed(2)} ${invoice.currency}*`
+      : `✅ *Grand Total: ${Number(invoice.total || 0).toFixed(2)} ${invoice.currency}*`,
+    !isCreditNote && company?.iban ? `🏦 Bank IBAN: ${company.iban}` : '',
     company?.footerEn || `Thank you for your business!`,
   ]
     .filter(Boolean)

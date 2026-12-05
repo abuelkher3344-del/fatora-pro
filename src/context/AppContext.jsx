@@ -24,7 +24,7 @@ export function AppProvider({ children }) {
   const [theme, setTheme] = useState(() => localStorage.getItem('fp_theme') || 'light');
   const [activeTab, setActiveTab] = useState(() => {
     const h = window.location.hash.replace('#', '').trim();
-    const valid = ['dashboard', 'pos', 'invoices', 'inventory', 'parties', 'printer', 'reports', 'team', 'ai', 'settings'];
+    const valid = ['dashboard', 'pos', 'invoices', 'returns', 'inventory', 'parties', 'printer', 'reports', 'team', 'ai', 'settings'];
     return valid.includes(h) ? h : 'dashboard';
   });
 
@@ -56,6 +56,8 @@ export function AppProvider({ children }) {
   // Print Studio selected invoice + hardware printer connection
   const [selectedPrintInvoiceId, setSelectedPrintInvoiceId] = useState(null);
   const [hardwarePrinter, setHardwarePrinter] = useState(null);
+  // Active return invoice target when opening Return Modal from any page
+  const [returnModalInvoiceId, setReturnModalInvoiceId] = useState(null);
 
   // Network, Sync & PWA Install state
   const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
@@ -183,7 +185,7 @@ export function AppProvider({ children }) {
   useEffect(() => {
     const onHash = () => {
       const h = window.location.hash.replace('#', '').trim();
-      const valid = ['dashboard', 'pos', 'invoices', 'inventory', 'parties', 'printer', 'reports', 'team', 'ai', 'settings'];
+      const valid = ['dashboard', 'pos', 'invoices', 'returns', 'inventory', 'parties', 'printer', 'reports', 'team', 'ai', 'settings'];
       if (valid.includes(h)) setActiveTab(h);
     };
     window.addEventListener('hashchange', onHash);
@@ -332,6 +334,10 @@ export function AppProvider({ children }) {
         paidAmount,
         createdBy: activeUser.name,
         notes: payload.notes || '',
+        originalInvoiceId: payload.originalInvoiceId || '',
+        originalInvoiceNumber: payload.originalInvoiceNumber || '',
+        returnReason: payload.returnReason || '',
+        returnMode: payload.returnMode || '',
         items: payload.items || [],
         updatedAt: nowIso,
       };
@@ -342,8 +348,11 @@ export function AppProvider({ children }) {
       if (newInv.type === 'tax_invoice' || newInv.type === 'simplified_invoice' || newInv.type === 'credit_note') {
         const multiplier = newInv.type === 'credit_note' ? 1 : -1;
         for (const item of newInv.items) {
-          if (!item.productId) continue;
-          const prod = await db.products.get(item.productId);
+          let prod = item.productId ? await db.products.get(item.productId) : null;
+          if (!prod && item.nameAr) {
+            const allProds = await db.products.toArray();
+            prod = allProds.find((p) => p.nameAr === item.nameAr || (item.nameEn && p.nameEn === item.nameEn)) || null;
+          }
           if (prod && prod.stockByBranch) {
             const curQty = Number(prod.stockByBranch[newInv.branchId] || 0);
             if (curQty < 900) {
@@ -355,8 +364,8 @@ export function AppProvider({ children }) {
         }
       }
 
-      // Update customer receivable balance for unpaid/credit invoices
-      if (isCredit && !isDraftType && newInv.customerId && newInv.customerId !== 'c-walkin') {
+      // Update customer receivable balance for unpaid/credit invoices (not credit notes)
+      if (isCredit && !isDraftType && newInv.type !== 'credit_note' && newInv.customerId && newInv.customerId !== 'c-walkin') {
         const cust = await db.customers.get(newInv.customerId);
         if (cust) {
           cust.balance = Number(((cust.balance || 0) + (total - paidAmount)).toFixed(2));
@@ -373,6 +382,130 @@ export function AppProvider({ children }) {
     },
     [invoices.length, company, activeBranchId, activeUser.name, lang, logAudit, reloadAllFromDB, syncSettings.autoSync, runSyncNow]
   );
+
+  // Helper: inspect prior returns linked to a specific original sales invoice
+  const getInvoiceReturnSummary = useCallback(
+    (origInv) => {
+      if (!origInv) return { returnedByIdx: {}, returnedTotal: 0, totalSoldQty: 0, totalReturnedQty: 0, isFullyReturned: false, isPartiallyReturned: false, creditNotes: [] };
+      const linkedNotes = invoices.filter(
+        (i) => i.type === 'credit_note' && (i.originalInvoiceId === origInv.id || (i.originalInvoiceNumber && i.originalInvoiceNumber === origInv.number))
+      );
+      const returnedByIdx = {};
+      (origInv.items || []).forEach((_, idx) => {
+        returnedByIdx[idx] = 0;
+      });
+
+      linkedNotes.forEach((cn) => {
+        (cn.items || []).forEach((rItem) => {
+          if (rItem.originalItemIdx !== undefined && returnedByIdx[rItem.originalItemIdx] !== undefined) {
+            returnedByIdx[rItem.originalItemIdx] += Number(rItem.qty || 0);
+          } else {
+            const matchIdx = (origInv.items || []).findIndex(
+              (oi) => (oi.productId && oi.productId === rItem.productId) || oi.nameAr === rItem.nameAr
+            );
+            if (matchIdx !== -1) returnedByIdx[matchIdx] = (returnedByIdx[matchIdx] || 0) + Number(rItem.qty || 0);
+          }
+        });
+      });
+
+      const totalSoldQty = (origInv.items || []).reduce((s, it) => s + Number(it.qty || 0), 0);
+      const totalReturnedQty = Object.values(returnedByIdx).reduce((s, q) => s + Number(q || 0), 0);
+      const returnedTotal = linkedNotes.reduce((s, cn) => s + Number(cn.total || 0), 0);
+      const isFullyReturned = totalSoldQty > 0 && totalReturnedQty >= totalSoldQty;
+      const isPartiallyReturned = totalReturnedQty > 0 && !isFullyReturned;
+      return {
+        returnedByIdx,
+        returnedTotal,
+        totalSoldQty,
+        totalReturnedQty,
+        isFullyReturned,
+        isPartiallyReturned,
+        creditNotes: linkedNotes,
+      };
+    },
+    [invoices]
+  );
+
+  // Full or Partial Sales Return -> Credit Note + Automatic Stock Restore + Net Sales & VAT Deduction + Receivable Adjustment
+  const createSalesReturn = useCallback(
+    async ({ originalInvoice, returnItems, reason, refundMethod, notes }) => {
+      if (!originalInvoice) throw new Error('Missing original invoice');
+      const validLines = (returnItems || []).filter((it) => Number(it.qty || 0) > 0);
+      if (!validLines.length) {
+        showToast(lang === 'ar' ? 'حدد صنفاً واحداً وكمية مرتجعة على الأقل' : 'Select at least one item and quantity to return', 'error');
+        return null;
+      }
+
+      const summary = getInvoiceReturnSummary(originalInvoice);
+      const totalReturnedAfter = summary.totalReturnedQty + validLines.reduce((s, l) => s + Number(l.qty || 0), 0);
+      const isNowFull = summary.totalSoldQty > 0 && totalReturnedAfter >= summary.totalSoldQty;
+      const returnMode = isNowFull && summary.totalReturnedQty === 0 ? 'full' : 'partial';
+
+      const creditNote = await createInvoice({
+        type: 'credit_note',
+        branchId: originalInvoice.branchId || activeBranchId,
+        customerId: originalInvoice.customerId || 'c-walkin',
+        customerName: originalInvoice.customerName,
+        customerPhone: originalInvoice.customerPhone || '',
+        customerVat: originalInvoice.customerVat || '',
+        currency: originalInvoice.currency || company.defaultCurrency || 'SAR',
+        vatRate: originalInvoice.vatRate ?? company.defaultVatRate ?? 15,
+        paymentMethod: refundMethod || originalInvoice.paymentMethod || 'cash',
+        discountTotal: 0,
+        originalInvoiceId: originalInvoice.id,
+        originalInvoiceNumber: originalInvoice.number,
+        returnReason: reason || (lang === 'ar' ? 'مرتجع مبيعات' : 'Sales Return'),
+        returnMode,
+        notes:
+          notes?.trim() ||
+          (lang === 'ar'
+            ? `إشعار دائن (${isNowFull ? 'مرتجع كلي' : 'مرتجع جزئي'}) للفاتورة الأصلية ${originalInvoice.number}`
+            : `Credit Note (${isNowFull ? 'Full Return' : 'Partial Return'}) for original invoice ${originalInvoice.number}`),
+        items: validLines,
+      });
+
+      const nowIso = new Date().toISOString();
+      // Update original invoice status & reduce unpaid balance if it was credit/overdue
+      const nextStatus = isNowFull ? 'returned' : 'partially_returned';
+      const origRemaining = Math.max(0, Number(originalInvoice.total || 0) - Number(originalInvoice.paidAmount || 0));
+      const balanceReduction = Math.min(origRemaining, Number(creditNote.total || 0));
+
+      await db.invoices.update(originalInvoice.id, {
+        status: nextStatus,
+        returnedAmount: Number(((originalInvoice.returnedAmount || 0) + Number(creditNote.total || 0)).toFixed(2)),
+        updatedAt: nowIso,
+      });
+
+      if (balanceReduction > 0 && originalInvoice.customerId && originalInvoice.customerId !== 'c-walkin') {
+        const cust = await db.customers.get(originalInvoice.customerId);
+        if (cust) {
+          cust.balance = Math.max(0, Number(((cust.balance || 0) - balanceReduction).toFixed(2)));
+          cust.updatedAt = nowIso;
+          await db.customers.put(cust);
+        }
+      }
+
+      const restoredUnits = validLines.reduce((s, it) => s + Number(it.qty || 0), 0);
+      await logAudit(
+        'SALES_RETURN',
+        `${creditNote.number} <- ${originalInvoice.number}`,
+        `مرتجع ${isNowFull ? 'كلي' : 'جزئي'} (${restoredUnits} وحدة) بمبلغ ${creditNote.total.toFixed(2)} ${creditNote.currency}`
+      );
+      await reloadAllFromDB();
+      showToast(
+        lang === 'ar'
+          ? `تم إصدار إشعار دائن ${creditNote.number} وإعادة ${restoredUnits} وحدة للمخزون!`
+          : `Credit Note ${creditNote.number} issued & ${restoredUnits} unit(s) restored to stock!`
+      );
+      setReturnModalInvoiceId(null);
+      return creditNote;
+    },
+    [activeBranchId, company.defaultCurrency, company.defaultVatRate, createInvoice, getInvoiceReturnSummary, lang, logAudit, reloadAllFromDB, showToast]
+  );
+
+  const openReturnForInvoice = useCallback((invoiceId) => {
+    setReturnModalInvoiceId(invoiceId);
+  }, []);
 
   const convertQuotationToInvoice = useCallback(
     async (quotation) => {
@@ -632,24 +765,36 @@ export function AppProvider({ children }) {
     const salesInvoices = invoices.filter((i) => i.type === 'tax_invoice' || i.type === 'simplified_invoice');
     const creditNotes = invoices.filter((i) => i.type === 'credit_note');
     const grossSales = salesInvoices.reduce((s, i) => s + Number(i.total || 0), 0);
-    const creditTotal = creditNotes.reduce((s, i) => s + Number(i.total || 0), 0);
-    const totalSales = Math.max(0, grossSales - creditTotal);
-    const outputVat = Math.max(
-      0,
-      salesInvoices.reduce((s, i) => s + Number(i.vatAmount || 0), 0) -
-        creditNotes.reduce((s, i) => s + Number(i.vatAmount || 0), 0)
-    );
+    const returnsTotal = creditNotes.reduce((s, i) => s + Number(i.total || 0), 0);
+    const returnsSubtotal = creditNotes.reduce((s, i) => s + Number(i.subtotal || 0), 0);
+    const returnsVat = creditNotes.reduce((s, i) => s + Number(i.vatAmount || 0), 0);
+    const totalSales = Math.max(0, grossSales - returnsTotal);
+    const grossOutputVat = salesInvoices.reduce((s, i) => s + Number(i.vatAmount || 0), 0);
+    const outputVat = Math.max(0, grossOutputVat - returnsVat);
     const totalExpenses = expenses.reduce((s, e) => s + Number(e.total || 0), 0);
     const inputVat = expenses.reduce((s, e) => s + Number(e.vatAmount || 0), 0);
     const netVatDue = outputVat - inputVat;
     const netProfit = totalSales - outputVat - (totalExpenses - inputVat);
-    const overdueInvoices = salesInvoices.filter((i) => i.status === 'overdue' || Number(i.paidAmount || 0) < Number(i.total || 0));
-    const overdueAmount = overdueInvoices.reduce((s, i) => s + Math.max(0, Number(i.total) - Number(i.paidAmount || 0)), 0);
+    const overdueInvoices = salesInvoices.filter((i) => {
+      if (i.status === 'returned') return false;
+      const effectiveDue = Math.max(0, Number(i.total || 0) - Number(i.returnedAmount || 0) - Number(i.paidAmount || 0));
+      return i.status === 'overdue' || effectiveDue > 0.01;
+    });
+    const overdueAmount = overdueInvoices.reduce(
+      (s, i) => s + Math.max(0, Number(i.total || 0) - Number(i.returnedAmount || 0) - Number(i.paidAmount || 0)),
+      0
+    );
     const lowStockProducts = products.filter((p) => {
       const branchQty = Number(p.stockByBranch?.[activeBranchId] ?? 0);
       return branchQty < 10 && branchQty < 900;
     });
     return {
+      grossSales,
+      returnsTotal,
+      returnsSubtotal,
+      returnsVat,
+      returnsCount: creditNotes.length,
+      grossOutputVat,
       totalSales,
       outputVat,
       totalExpenses,
@@ -733,6 +878,11 @@ export function AppProvider({ children }) {
     triggerInstall,
     metrics,
     createInvoice,
+    getInvoiceReturnSummary,
+    createSalesReturn,
+    returnModalInvoiceId,
+    setReturnModalInvoiceId,
+    openReturnForInvoice,
     convertQuotationToInvoice,
     markInvoicePaid,
     saveProduct,

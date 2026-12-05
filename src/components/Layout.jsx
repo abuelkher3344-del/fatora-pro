@@ -3,6 +3,7 @@ import {
   LayoutDashboard,
   ShoppingCart,
   FileText,
+  RotateCcw,
   Boxes,
   Users,
   Printer,
@@ -31,6 +32,7 @@ const NAV_ITEMS = [
   { id: 'dashboard', icon: LayoutDashboard },
   { id: 'pos', icon: ShoppingCart },
   { id: 'invoices', icon: FileText },
+  { id: 'returns', icon: RotateCcw },
   { id: 'inventory', icon: Boxes },
   { id: 'parties', icon: Users },
   { id: 'printer', icon: Printer },
@@ -66,6 +68,7 @@ export default function Layout({ children }) {
     canInstall,
     triggerInstall,
     toast,
+    metrics,
   } = useApp();
 
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -126,8 +129,21 @@ export default function Layout({ children }) {
                     : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80'
                 }`}
               >
-                <Icon className={`w-4.5 h-4.5 shrink-0 ${active ? 'text-white' : 'text-teal-600 dark:text-teal-400'}`} />
-                <span className="truncate">{t.nav[id]}</span>
+                <Icon
+                  className={`w-4.5 h-4.5 shrink-0 ${
+                    active ? 'text-white' : id === 'returns' ? 'text-rose-500 dark:text-rose-400' : 'text-teal-600 dark:text-teal-400'
+                  }`}
+                />
+                <span className="truncate flex-1 text-start">{t.nav[id]}</span>
+                {id === 'returns' && metrics?.returnsCount > 0 && (
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                      active ? 'bg-white/25 text-white' : 'bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300'
+                    }`}
+                  >
+                    {metrics.returnsCount}
+                  </span>
+                )}
               </button>
             );
           })}

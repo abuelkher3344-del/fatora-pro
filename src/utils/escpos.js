@@ -27,7 +27,9 @@ export function buildEscPosReceiptBytes({ company, invoice, printerSettings, tlv
 
   // Align Left
   push([0x1b, 0x61, 0x00]);
-  text(`Invoice: ${invoice.number}`);
+  text(`${invoice.type === 'credit_note' ? 'Credit Note' : 'Invoice'}: ${invoice.number}`);
+  if (invoice.originalInvoiceNumber) text(`Ref Inv: #${invoice.originalInvoiceNumber}`);
+  if (invoice.returnReason) text(`Reason : ${invoice.returnReason}`);
   text(`Date   : ${new Date(invoice.date).toLocaleString('en-GB')}`);
   text(`Client : ${invoice.customerName || 'Walk-in'}`);
   if (invoice.customerPhone) text(`Phone  : ${invoice.customerPhone}`);
