@@ -1,8 +1,8 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { ShieldCheck, Phone, MapPin, Building2, Hash, Calendar, CreditCard } from 'lucide-react';
+import { ShieldCheck, Phone, MapPin, Building2, Hash, Calendar, CreditCard, User, Mail } from 'lucide-react';
 import { generateZatcaTLVBase64, decodeZatcaTLV, generateQRCodeDataUrl } from '../utils/zatcaQr';
 import { DOC_TYPES, PAYMENT_METHODS, INVOICE_STATUS } from '../i18n/translations';
-import { formatMoney, formatEnglishDateTime } from '../utils/exportUtils';
+import { formatMoney, formatEnglishDateTime, computeItemPaidAmount } from '../utils/exportUtils';
 import { formatAmountInWords } from '../utils/tafqeet';
 
 export default function InvoiceDocumentView({
@@ -51,7 +51,7 @@ export default function InvoiceDocumentView({
   const paper = printerSettings?.paperSize || 'A4';
   const isThermal = paper === '80mm' || paper === '58mm';
   const isCreditNote = invoice.type === 'credit_note';
-  const fontSize = Number(printerSettings?.fontSize || (isThermal ? 12 : 13));
+  const fontSize = Number(printerSettings?.fontSize || (isThermal ? 12 : 12.5));
   const docMeta = DOC_TYPES[invoice.type] || DOC_TYPES.tax_invoice;
   const payMeta = PAYMENT_METHODS[invoice.paymentMethod] || PAYMENT_METHODS.cash;
   const statusMeta = INVOICE_STATUS[invoice.status] || INVOICE_STATUS.paid;
@@ -66,11 +66,8 @@ export default function InvoiceDocumentView({
       : 'Cash'
     : `${isAr ? 'نقدي / ' : ''}${payMeta[lang]}`;
 
-  const paidAmt = Number(invoice.paidAmount ?? invoice.total ?? 0);
+  const paidAmt = Number(invoice.paidAmount ?? (invoice.status === 'credit' ? 0 : invoice.total ?? 0));
   const dueAmt = Math.max(0, Number((Number(invoice.total || 0) - paidAmt).toFixed(2)));
-  const showPaymentStatusBreakdown =
-    !isCreditNote && (invoice.status === 'credit' || invoice.status === 'partial' || invoice.status === 'overdue' || dueAmt > 0.01);
-
   const engDateTime = formatEnglishDateTime(invoice.date);
   const amountInWords = formatAmountInWords(invoice.total, invoice.currency || 'SAR', lang);
 
@@ -89,182 +86,214 @@ export default function InvoiceDocumentView({
       ? 'max-w-[600px]'
       : 'max-w-[820px]';
 
+  const frameBorderColor = isCreditNote ? 'border-rose-900' : 'border-slate-900';
+  const innerBorderColor = isCreditNote ? 'border-rose-500/80' : 'border-teal-800/75';
+  const gridBorder = 'border-slate-400';
+
   return (
     <div className="space-y-3 print-wrapper">
-      {/* Official Framed Invoice Container — Elegant Double Geometric Border on A4 / A5 */}
+      {/* 1. Complete Elegant Outer Frame (Double Geometric Border) wrapping ALL 4 sides in Preview & Print/PDF */}
       <div
         id="fatora-print-area"
         dir={isAr ? 'rtl' : 'ltr'}
         style={{ fontSize: `${fontSize}px` }}
         className={`mx-auto w-full ${containerWidth} bg-white text-slate-900 shadow-xl print:shadow-none print:overflow-visible ${
           isThermal
-            ? 'font-mono rounded-2xl border border-slate-300 overflow-hidden print:border-0 print:rounded-none'
-            : `rounded-2xl print:rounded-none p-1.5 sm:p-2 print:p-1.5 border-2 ${
-                isCreditNote ? 'border-rose-800/85' : 'border-slate-800/85'
-              }`
+            ? 'font-mono rounded-2xl border-2 border-slate-800 overflow-hidden print:rounded-none'
+            : `rounded-xl print:rounded-none p-1.5 print:p-1 border-2 ${frameBorderColor}`
         }`}
       >
-        {/* Inner Hairline Geometric Frame (A4 / A5) */}
+        {/* Inner Hairline Frame */}
         <div
           className={
             isThermal
-              ? 'p-4'
-              : `border ${
-                  isCreditNote ? 'border-rose-400/70' : 'border-teal-700/45'
-                } rounded-xl print:rounded-none overflow-hidden bg-white`
+              ? 'p-3.5'
+              : `border ${innerBorderColor} rounded-lg print:rounded-none overflow-hidden bg-white flex flex-col`
           }
         >
-          {/* Top Executive Accent Bar (A4 / A5) */}
+          {/* Executive Top Accent Bar */}
           {!isThermal && (
             <div
-              className={`h-2 print:h-1.5 w-full bg-gradient-to-l ${
-                isCreditNote ? 'from-rose-700 via-rose-600 to-red-500' : 'from-teal-800 via-teal-600 to-emerald-500'
+              className={`h-1.5 w-full bg-gradient-to-l ${
+                isCreditNote ? 'from-rose-800 via-rose-600 to-red-500' : 'from-teal-800 via-teal-600 to-emerald-500'
               }`}
             />
           )}
 
-          <div className={isThermal ? '' : 'p-5 sm:p-6 print:p-4'}>
-            {/* Header: Dynamic Company Identity + Structured Header Boxes */}
+          {/* Main Ruled Document Body */}
+          <div className={isThermal ? 'space-y-2.5' : 'p-4 sm:p-5 print:p-3.5 space-y-3 print:space-y-2'}>
+            {/* 2. TOP HEADER: Framed & Divided Organization Box + Independent Framed Invoice No & English Date/Time Box */}
             <div
-              className={`flex ${
-                isThermal ? 'flex-col items-center text-center gap-2.5' : 'flex-col 2xl:flex-row print:flex-row items-start justify-between gap-3.5 print:gap-3'
-              } pb-4 print:pb-2.5 border-b-2 ${isThermal ? 'border-dashed border-slate-300' : 'border-slate-200'}`}
+              className={`grid ${
+                isThermal
+                  ? 'grid-cols-1 gap-2'
+                  : 'grid-cols-1 2xl:grid-cols-12 print:grid-cols-12 gap-3 print:gap-2.5 items-stretch'
+              }`}
             >
-              {/* Seller Identity */}
-              <div className={`flex ${isThermal ? 'flex-col items-center' : 'items-start gap-3'} min-w-0`}>
-                {printerSettings?.showLogo &&
-                  (company?.logoDataUrl ? (
-                    <img
-                      src={company.logoDataUrl}
-                      alt={companyDisplayAr}
-                      className={`${isThermal ? 'w-16 h-16' : 'w-20 h-20 print:w-16 print:h-16'} rounded-2xl object-contain border border-slate-200 bg-white p-1 shadow-xs shrink-0`}
-                    />
-                  ) : (
-                    <div
-                      className={`${
-                        isThermal ? 'w-12 h-12' : 'w-16 h-16 print:w-14 print:h-14'
-                      } rounded-2xl bg-gradient-to-br ${
-                        isCreditNote ? 'from-rose-700 to-red-600' : 'from-teal-700 to-emerald-600'
-                      } text-white flex items-center justify-center shadow-sm shrink-0`}
-                    >
-                      <Building2 className={isThermal ? 'w-6 h-6' : 'w-8 h-8 print:w-7 print:h-7'} />
+              {/* Organization Framed & Subdivided Box */}
+              <div
+                className={`${
+                  isThermal ? '' : '2xl:col-span-7 print:col-span-7'
+                } border-2 border-slate-800 rounded-lg print:rounded-none overflow-hidden flex flex-col justify-between bg-white`}
+              >
+                {/* Top Sub-box: Logo + Organization Name */}
+                <div className={`p-2.5 print:p-2 flex ${isThermal ? 'flex-col items-center text-center' : 'items-center gap-3'} bg-slate-50/75 border-b ${gridBorder}`}>
+                  {printerSettings?.showLogo &&
+                    (company?.logoDataUrl ? (
+                      <img
+                        src={company.logoDataUrl}
+                        alt={companyDisplayAr}
+                        className={`${isThermal ? 'w-14 h-14' : 'w-16 h-16 print:w-14 print:h-14'} rounded-xl object-contain border border-slate-300 bg-white p-1 shrink-0`}
+                      />
+                    ) : (
+                      <div
+                        className={`${
+                          isThermal ? 'w-11 h-11' : 'w-14 h-14 print:w-12 print:h-12'
+                        } rounded-xl bg-gradient-to-br ${
+                          isCreditNote ? 'from-rose-700 to-red-600' : 'from-teal-800 to-emerald-600'
+                        } text-white flex items-center justify-center shrink-0`}
+                      >
+                        <Building2 className={isThermal ? 'w-5 h-5' : 'w-7 h-7 print:w-6 print:h-6'} />
+                      </div>
+                    ))}
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[0.68em] font-extrabold text-teal-800 uppercase tracking-wide">
+                      {isAr ? 'بيانات المؤسسة / المنشأة' : 'Organization Details'}
                     </div>
-                  ))}
-
-                <div className="space-y-0.5 min-w-0">
-                  <h2 className="font-black text-base sm:text-xl text-slate-900 leading-tight">
-                    {isAr ? companyDisplayAr : companyDisplayEn || companyDisplayAr}
-                  </h2>
-                  {companyDisplayEn && isAr && <p className="text-[0.84em] font-bold text-slate-500">{companyDisplayEn}</p>}
-                  {company?.vatNumber && (
-                    <p className="text-[0.8em] text-slate-700 font-semibold pt-0.5">
-                      {isAr ? 'الرقم الضريبي (VAT):' : 'VAT No:'}{' '}
-                      <span dir="ltr" className="font-mono font-black text-slate-900">
-                        {company.vatNumber}
-                      </span>
-                    </p>
-                  )}
-                  <div className={`flex flex-wrap ${isThermal ? 'justify-center' : ''} gap-x-3 gap-y-0.5 text-[0.78em] text-slate-500`}>
-                    {company?.crNumber && (
-                      <span>
-                        {isAr ? 'س.ت:' : 'CR:'} <strong className="font-mono text-slate-700">{company.crNumber}</strong>
-                      </span>
-                    )}
-                    {company?.phone && (
-                      <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                        <Phone className="w-3 h-3 text-teal-700 inline shrink-0" />
-                        <span dir="ltr" className="font-mono font-bold text-slate-700 whitespace-nowrap">
-                          {company.phone}
-                        </span>
-                      </span>
+                    <h2 className="font-black text-[1.18em] sm:text-[1.28em] print:text-[1.22em] text-slate-950 leading-tight">
+                      {isAr ? companyDisplayAr : companyDisplayEn || companyDisplayAr}
+                    </h2>
+                    {companyDisplayEn && isAr && (
+                      <p className="text-[0.8em] font-bold text-slate-600 leading-tight mt-0.5">{companyDisplayEn}</p>
                     )}
                   </div>
-                  {(company?.addressAr || company?.addressEn) && (
-                    <p className="text-[0.76em] text-slate-500 inline-flex items-center gap-1">
-                      {!isThermal && <MapPin className="w-3 h-3 text-teal-700 shrink-0" />}
-                      <span>{isAr ? company.addressAr || company.addressEn : company.addressEn || company.addressAr}</span>
-                    </p>
-                  )}
                 </div>
+
+                {/* Bottom Sub-grid: Ruled Cells for CR Number (س.ت), Phone, and VAT */}
+                <table className="w-full border-collapse text-[0.8em]">
+                  <tbody>
+                    <tr>
+                      <td className={`px-2.5 py-1.5 print:py-1 border-e ${gridBorder} w-1/2`}>
+                        <span className="block text-[0.82em] font-extrabold text-slate-500">
+                          {isAr ? 'السجل التجاري (س.ت)' : 'CR Number'}
+                        </span>
+                        <span dir="ltr" className="font-mono font-black text-slate-900 inline-block">
+                          {company?.crNumber?.trim() || '—'}
+                        </span>
+                      </td>
+                      <td className="px-2.5 py-1.5 print:py-1 w-1/2">
+                        <span className="block text-[0.82em] font-extrabold text-slate-500">
+                          {isAr ? 'رقم الهاتف' : 'Phone'}
+                        </span>
+                        <span dir="ltr" className="font-mono font-black text-slate-900 inline-flex items-center gap-1 whitespace-nowrap">
+                          <Phone className="w-3 h-3 text-teal-700 shrink-0" />
+                          {company?.phone?.trim() || '—'}
+                        </span>
+                      </td>
+                    </tr>
+                    {company?.vatNumber?.trim() && (
+                      <tr className={`border-t ${gridBorder} bg-slate-50/50`}>
+                        <td colSpan={2} className="px-2.5 py-1.5 print:py-1">
+                          <span className="font-extrabold text-slate-600">{isAr ? 'الرقم الضريبي (VAT): ' : 'VAT No: '}</span>
+                          <span dir="ltr" className="font-mono font-black text-slate-950 inline-block">
+                            {company.vatNumber}
+                          </span>
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
               </div>
 
-              {/* Structured Header Boxes: Document Title + Invoice No Box + English Date Box + Cash/Credit Box */}
-              <div className={isThermal ? 'w-full pt-2.5 border-t border-dashed border-slate-200 space-y-2' : 'w-full 2xl:w-auto 2xl:min-w-[285px] print:w-auto print:min-w-[285px] space-y-1.5 shrink-0'}>
-                <div className={isThermal ? 'text-center' : 'text-center'}>
-                  <span
-                    className={`inline-block w-full px-3.5 py-1.5 rounded-xl bg-gradient-to-l ${
-                      isCreditNote ? 'from-rose-700 to-red-600' : 'from-teal-800 to-emerald-700'
-                    } text-white font-black text-[0.86em] shadow-xs`}
-                  >
-                    {docMeta.ar} | {docMeta.en}
-                  </span>
-                </div>
-
-                {/* Standalone Prominent Boxes for Invoice Number & English-Numeral Date/Time */}
-                <div className={`grid ${isThermal ? 'grid-cols-1 gap-1.5' : 'grid-cols-2 gap-2'}`}>
-                  <div className="px-2.5 py-1.5 rounded-xl bg-slate-50 border border-slate-300/90 text-center">
-                    <div className="text-[0.68em] font-extrabold text-slate-500 flex items-center justify-center gap-1">
-                      <Hash className="w-2.5 h-2.5 text-teal-700" />
-                      <span>{isAr ? 'رقم الفاتورة' : 'Invoice No'}</span>
-                    </div>
-                    <div dir="ltr" className="font-mono font-black text-[0.94em] text-slate-900 mt-0.5 tracking-tight">
-                      #{invoice.number}
-                    </div>
-                  </div>
-
-                  <div className="px-2.5 py-1.5 rounded-xl bg-slate-50 border border-slate-300/90 text-center">
-                    <div className="text-[0.68em] font-extrabold text-slate-500 flex items-center justify-center gap-1">
-                      <Calendar className="w-2.5 h-2.5 text-teal-700" />
-                      <span>{isAr ? 'التاريخ والوقت' : 'Date & Time'}</span>
-                    </div>
-                    <div dir="ltr" className="font-mono font-bold text-[0.78em] text-slate-900 mt-0.5 whitespace-nowrap">
-                      {engDateTime}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Direct Cash / Credit Payment Box */}
+              {/* Independent Framed Invoice Metadata Box: Document Title + Invoice No Box + English Date/Time Box */}
+              <div
+                className={`${
+                  isThermal ? '' : '2xl:col-span-5 print:col-span-5'
+                } border-2 border-slate-800 rounded-lg print:rounded-none overflow-hidden flex flex-col justify-between bg-white`}
+              >
+                {/* Tax Invoice Title Header */}
                 <div
-                  className={`px-3 py-1.5 rounded-xl border flex items-center justify-between gap-2 text-[0.76em] font-extrabold ${
-                    isCreditPay
-                      ? 'bg-amber-50 border-amber-300 text-amber-900'
-                      : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  className={`px-3 py-2 print:py-1.5 text-center text-white font-black text-[0.92em] bg-gradient-to-l ${
+                    isCreditNote ? 'from-rose-800 to-red-600' : 'from-teal-800 to-emerald-700'
                   }`}
                 >
-                  <span className="inline-flex items-center gap-1">
-                    <CreditCard className="w-3 h-3 shrink-0" />
-                    <span>
-                      {isAr ? 'الدفع:' : 'Pay:'} <strong>{directPayLabel}</strong>
-                    </span>
-                  </span>
-                  {!isCreditNote && (
-                    <span
-                      className={`px-2 py-0.5 rounded-md text-[0.9em] font-black ${
-                        invoice.status === 'paid'
-                          ? 'bg-emerald-600 text-white'
-                          : invoice.status === 'partial'
-                          ? 'bg-sky-600 text-white'
-                          : invoice.status === 'credit' || invoice.status === 'overdue'
-                          ? 'bg-amber-600 text-white'
-                          : 'bg-slate-600 text-white'
-                      }`}
-                    >
-                      {statusMeta[lang]}
-                    </span>
-                  )}
+                  {docMeta.ar} | {docMeta.en}
                 </div>
+
+                {/* Ruled Invoice No, Strict English Date/Time (with Seconds), and Payment Mode */}
+                <table className="w-full border-collapse flex-1 text-[0.82em]">
+                  <tbody>
+                    {/* Standalone Clearly Framed Invoice No Row */}
+                    <tr className={`border-t ${gridBorder}`}>
+                      <td className={`px-2.5 py-1.5 print:py-1 bg-slate-100 font-extrabold text-slate-700 border-e ${gridBorder} w-[42%]`}>
+                        <span className="inline-flex items-center gap-1">
+                          <Hash className="w-3 h-3 text-teal-700 shrink-0" />
+                          <span>{isAr ? 'رقم الفاتورة' : 'Invoice No'}</span>
+                        </span>
+                      </td>
+                      <td className="px-2.5 py-1.5 print:py-1 text-center bg-white">
+                        <span dir="ltr" className="font-mono font-black text-[1.08em] text-slate-950 tracking-tight inline-block">
+                          #{invoice.number}
+                        </span>
+                      </td>
+                    </tr>
+
+                    {/* Strict English-Only Date & Time with Seconds: YYYY/MM/DD - hh:mm:ss AM/PM */}
+                    <tr className={`border-t ${gridBorder}`}>
+                      <td className={`px-2.5 py-1.5 print:py-1 bg-slate-100 font-extrabold text-slate-700 border-e ${gridBorder}`}>
+                        <span className="inline-flex items-center gap-1">
+                          <Calendar className="w-3 h-3 text-teal-700 shrink-0" />
+                          <span>{isAr ? 'التاريخ والوقت' : 'Date & Time'}</span>
+                        </span>
+                      </td>
+                      <td className="px-2 py-1.5 print:py-1 text-center bg-white">
+                        <span dir="ltr" className="font-mono font-black text-[0.86em] text-slate-950 whitespace-nowrap inline-block">
+                          {engDateTime}
+                        </span>
+                      </td>
+                    </tr>
+
+                    {/* Direct Cash / Credit Payment Indicator */}
+                    <tr className={`border-t ${gridBorder}`}>
+                      <td className={`px-2.5 py-1.5 print:py-1 bg-slate-100 font-extrabold text-slate-700 border-e ${gridBorder}`}>
+                        <span className="inline-flex items-center gap-1">
+                          <CreditCard className="w-3 h-3 text-teal-700 shrink-0" />
+                          <span>{isAr ? 'طريقة الدفع' : 'Payment'}</span>
+                        </span>
+                      </td>
+                      <td
+                        className={`px-2 py-1.5 print:py-1 text-center font-extrabold ${
+                          isCreditPay ? 'bg-amber-50 text-amber-900' : 'bg-emerald-50 text-emerald-900'
+                        }`}
+                      >
+                        <div className="inline-flex items-center justify-center gap-1.5 flex-wrap">
+                          <span>{directPayLabel}</span>
+                          {!isCreditNote && (
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[0.82em] font-black ${
+                                invoice.status === 'paid'
+                                  ? 'bg-emerald-700 text-white'
+                                  : invoice.status === 'partial'
+                                  ? 'bg-sky-700 text-white'
+                                  : invoice.status === 'credit' || invoice.status === 'overdue'
+                                  ? 'bg-amber-700 text-white'
+                                  : 'bg-slate-700 text-white'
+                              }`}
+                            >
+                              {statusMeta[lang]}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
               </div>
             </div>
 
-            {/* Credit Note Reference & Return Reason Banner */}
+            {/* Credit Note Reference Banner (when credit_note) */}
             {isCreditNote && (invoice.originalInvoiceNumber || invoice.returnReason) && (
-              <div
-                className={`mt-3.5 ${
-                  isThermal
-                    ? 'py-2 px-2.5 border border-dashed border-rose-400 rounded-lg bg-rose-50/70'
-                    : 'p-3 rounded-xl bg-rose-50/90 border border-rose-200 flex flex-wrap items-center justify-between gap-2'
-                } text-[0.84em]`}
-              >
+              <div className="border border-rose-500 rounded-lg print:rounded-none bg-rose-50 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[0.82em]">
                 {invoice.originalInvoiceNumber && (
                   <div className="font-extrabold text-rose-900">
                     {isAr ? 'مرجع الفاتورة الأصلية:' : 'Original Invoice Ref:'}{' '}
@@ -281,185 +310,146 @@ export default function InvoiceDocumentView({
               </div>
             )}
 
-            {/* Dedicated Customer Information Card (Code, Name, Phone, VAT, Detailed Address, Postal Code) */}
-            <div
-              className={`my-3.5 print:my-2.5 ${
-                isThermal
-                  ? 'py-2.5 border-y border-dashed border-slate-300 space-y-1'
-                  : 'p-3.5 print:p-2.5 rounded-xl bg-slate-50/90 border border-slate-200 flex flex-wrap items-start justify-between gap-3'
-              } text-[0.86em]`}
-            >
-              <div className="space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-[0.78em] font-extrabold uppercase tracking-wide text-teal-700">
-                    {isAr ? 'بيانات العميل / Bill To' : 'Customer Details / Bill To'}
-                  </span>
+            {/* 3. CUSTOMER DETAILS BOX: Independent Ruled Frame with 4 Clear Divided Cells (Name, Phone, Address/District, Postal Code) */}
+            <div className="border-2 border-slate-700 rounded-lg print:rounded-none overflow-x-auto print:overflow-visible">
+              <div className={`px-3 py-1.5 print:py-1 bg-slate-800 text-white flex items-center justify-between gap-2 text-[0.8em] font-black`}>
+                <span className="inline-flex items-center gap-1.5">
+                  <User className="w-3.5 h-3.5 text-teal-300" />
+                  <span>{isAr ? 'بيانات العميل | Customer Details' : 'Customer Details | Bill To'}</span>
+                </span>
+                <div className="flex items-center gap-2">
                   {invoice.customerCode && invoice.customerCode !== 'CUST-0000' && (
-                    <span
-                      dir="ltr"
-                      className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-md bg-teal-50 border border-teal-200 text-[0.76em] font-mono font-black text-teal-800"
-                    >
-                      <Hash className="w-2.5 h-2.5" />
-                      {invoice.customerCode}
+                    <span dir="ltr" className="px-2 py-0.5 rounded bg-white/15 font-mono text-[0.88em]">
+                      #{invoice.customerCode}
+                    </span>
+                  )}
+                  {invoice.createdBy && (
+                    <span className="text-[0.86em] font-bold opacity-85">
+                      {isAr ? `بواسطة: ${invoice.createdBy}` : `By: ${invoice.createdBy}`}
                     </span>
                   )}
                 </div>
-                <div className="font-black text-[1.06em] text-slate-900 leading-snug">
-                  {invoice.customerName || (isAr ? 'عميل نقدي' : 'Walk-in Customer')}
-                </div>
-                {invoice.customerPhone && (
-                  <div className="flex items-center gap-1.5 text-[0.92em] font-bold text-slate-700">
-                    <Phone className="w-3.5 h-3.5 text-teal-700 shrink-0" />
-                    <span>{isAr ? 'الهاتف:' : 'Phone:'}</span>
-                    <span dir="ltr" className="font-mono font-black text-slate-900 whitespace-nowrap">
-                      {invoice.customerPhone}
-                    </span>
-                  </div>
-                )}
-                {invoice.customerVat && (
-                  <div className="text-[0.84em] text-slate-600">
-                    {isAr ? 'الرقم الضريبي للعميل:' : 'Customer VAT:'}{' '}
-                    <span dir="ltr" className="font-mono font-bold text-slate-800">
-                      {invoice.customerVat}
-                    </span>
-                  </div>
-                )}
-                {(invoice.customerAddress || invoice.customerPostalCode) && (
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[0.84em] text-slate-700 pt-0.5">
-                    {invoice.customerAddress && (
-                      <span className="inline-flex items-center gap-1 font-semibold">
-                        <MapPin className="w-3.5 h-3.5 text-teal-700 shrink-0" />
-                        <span>{invoice.customerAddress}</span>
-                      </span>
-                    )}
-                    {invoice.customerPostalCode && (
-                      <span className="font-bold text-slate-600">
-                        {isAr ? 'الرمز البريدي:' : 'Postal Code:'}{' '}
-                        <span dir="ltr" className="font-mono font-black text-slate-900">
-                          {invoice.customerPostalCode}
-                        </span>
-                      </span>
-                    )}
-                  </div>
-                )}
               </div>
 
-              {invoice.createdBy && (
-                <div className={`text-[0.8em] text-slate-500 ${isThermal ? 'pt-1' : 'text-end'}`}>
-                  <span className="block">{isAr ? 'بواسطة:' : 'Issued by:'}</span>
-                  <span className="font-extrabold text-slate-800">{invoice.createdBy}</span>
-                </div>
-              )}
+              <table className="w-full border-collapse text-[0.83em]">
+                <tbody>
+                  {/* Row 1: Customer Name | Phone Number */}
+                  <tr className={`border-b ${gridBorder}`}>
+                    <td className={`px-2.5 py-1.5 print:py-1 bg-slate-100 font-extrabold text-slate-700 border-e ${gridBorder} w-[18%]`}>
+                      {isAr ? 'اسم العميل' : 'Customer Name'}
+                    </td>
+                    <td className={`px-2.5 py-1.5 print:py-1 font-black text-slate-950 border-e ${gridBorder} w-[38%]`}>
+                      {invoice.customerName || (isAr ? 'عميل نقدي' : 'Walk-in Customer')}
+                    </td>
+                    <td className={`px-2.5 py-1.5 print:py-1 bg-slate-100 font-extrabold text-slate-700 border-e ${gridBorder} w-[18%]`}>
+                      <span className="inline-flex items-center gap-1">
+                        <Phone className="w-3 h-3 text-teal-700 shrink-0" />
+                        <span>{isAr ? 'رقم الهاتف' : 'Phone'}</span>
+                      </span>
+                    </td>
+                    <td className="px-2.5 py-1.5 print:py-1 font-mono font-black text-slate-950 w-[26%]">
+                      <span dir="ltr" className="inline-block whitespace-nowrap">
+                        {invoice.customerPhone?.trim() || '—'}
+                      </span>
+                    </td>
+                  </tr>
+
+                  {/* Row 2: Address & District | Postal Code */}
+                  <tr className={invoice.customerVat ? `border-b ${gridBorder}` : ''}>
+                    <td className={`px-2.5 py-1.5 print:py-1 bg-slate-100 font-extrabold text-slate-700 border-e ${gridBorder}`}>
+                      <span className="inline-flex items-center gap-1">
+                        <MapPin className="w-3 h-3 text-teal-700 shrink-0" />
+                        <span>{isAr ? 'العنوان والحي' : 'Address & District'}</span>
+                      </span>
+                    </td>
+                    <td className={`px-2.5 py-1.5 print:py-1 font-bold text-slate-900 border-e ${gridBorder}`}>
+                      {invoice.customerAddress?.trim() || '—'}
+                    </td>
+                    <td className={`px-2.5 py-1.5 print:py-1 bg-slate-100 font-extrabold text-slate-700 border-e ${gridBorder}`}>
+                      <span className="inline-flex items-center gap-1">
+                        <Mail className="w-3 h-3 text-teal-700 shrink-0" />
+                        <span>{isAr ? 'الرمز البريدي' : 'Postal Code'}</span>
+                      </span>
+                    </td>
+                    <td className="px-2.5 py-1.5 print:py-1 font-mono font-black text-slate-950">
+                      <span dir="ltr" className="inline-block">
+                        {invoice.customerPostalCode?.trim() || '—'}
+                      </span>
+                    </td>
+                  </tr>
+
+                  {/* Optional Row 3: Customer VAT Number (if provided) */}
+                  {invoice.customerVat && (
+                    <tr className="bg-slate-50/60">
+                      <td className={`px-2.5 py-1 print:py-1 bg-slate-100 font-extrabold text-slate-700 border-e ${gridBorder}`}>
+                        {isAr ? 'الرقم الضريبي للعميل' : 'Customer VAT'}
+                      </td>
+                      <td colSpan={3} className="px-2.5 py-1 print:py-1 font-mono font-bold text-slate-900">
+                        <span dir="ltr" className="inline-block">
+                          {invoice.customerVat}
+                        </span>
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
             </div>
 
-            {/* Structured Numbered Items Table (م / #) with Soft Cell Dividers & Calm Zebra Striping */}
-            <div className="my-4 print:my-2.5">
-              <table
-                className={`w-full text-start border-collapse ${
-                  isThermal ? '' : 'border border-slate-200/95 rounded-xl overflow-hidden'
-                }`}
-              >
+            {/* 4. ITEMS TABLE: Full Grid Borders, 6 Ordered Columns (م | البيان / الصنف | الكمية | السعر | المدفوع | المجموع) */}
+            <div className="border-2 border-slate-800 rounded-lg print:rounded-none overflow-x-auto print:overflow-visible">
+              <table className="w-full text-start border-collapse">
                 <thead>
-                  <tr
-                    className={
-                      isThermal
-                        ? 'border-b-2 border-slate-900 text-[0.8em] font-black text-slate-800'
-                        : 'bg-slate-900 text-white text-[0.82em] font-black'
-                    }
-                  >
-                    <th
-                      className={`py-2.5 print:py-1.5 ${
-                        isThermal ? 'pe-1 text-center w-6' : 'px-2.5 text-center w-10 border border-slate-700/80'
-                      }`}
-                    >
+                  <tr className="bg-slate-900 text-white text-[0.8em] font-black">
+                    <th className={`py-2 print:py-1.5 px-1.5 text-center border border-slate-600 ${isThermal ? 'w-6' : 'w-10'}`}>
                       {isAr ? 'م' : '#'}
                     </th>
-                    <th
-                      className={`py-2.5 print:py-1.5 ${
-                        isThermal ? 'pe-1.5 text-start' : 'px-3 text-start border border-slate-700/80'
-                      }`}
-                    >
+                    <th className="py-2 print:py-1.5 px-2.5 text-start border border-slate-600">
                       {isAr ? 'البيان / الصنف' : 'Description / Item'}
                     </th>
-                    <th
-                      className={`py-2.5 print:py-1.5 ${
-                        isThermal ? 'px-1 text-center' : 'px-2.5 text-center border border-slate-700/80 w-16'
-                      }`}
-                    >
+                    <th className={`py-2 print:py-1.5 px-1.5 text-center border border-slate-600 ${isThermal ? 'w-10' : 'w-14'}`}>
                       {isAr ? 'الكمية' : 'Qty'}
                     </th>
-                    <th
-                      className={`py-2.5 print:py-1.5 ${
-                        isThermal ? 'px-1 text-end' : 'px-2.5 text-end border border-slate-700/80 w-24'
-                      }`}
-                    >
+                    <th className={`py-2 print:py-1.5 px-2 text-center border border-slate-600 ${isThermal ? 'w-14' : 'w-20'}`}>
                       {isAr ? 'السعر' : 'Price'}
                     </th>
-                    <th
-                      className={`py-2.5 print:py-1.5 ${
-                        isThermal ? 'ps-1 text-end' : 'px-3 text-end border border-slate-700/80 w-28'
-                      }`}
-                    >
+                    <th className={`py-2 print:py-1.5 px-2 text-center border border-slate-600 ${isThermal ? 'w-14' : 'w-[88px]'}`}>
+                      {isAr ? 'المدفوع' : 'Paid'}
+                    </th>
+                    <th className={`py-2 print:py-1.5 px-2 text-center border border-slate-600 ${isThermal ? 'w-16' : 'w-24'}`}>
                       {isAr ? 'المجموع' : 'Total'}
                     </th>
                   </tr>
                 </thead>
-                <tbody className="text-[0.87em]">
+                <tbody className="text-[0.84em]">
                   {(invoice.items || []).map((item, idx) => {
                     const lineTotal = Math.max(0, Number(item.qty) * Number(item.price) - Number(item.discount || 0));
+                    const linePaid = computeItemPaidAmount(item, lineTotal, invoice);
                     return (
-                      <tr
-                        key={idx}
-                        className={`${
-                          isThermal
-                            ? 'border-b border-dashed border-slate-200'
-                            : idx % 2 === 1
-                            ? 'bg-slate-50/85'
-                            : 'bg-white'
-                        }`}
-                      >
-                        <td
-                          dir="ltr"
-                          className={`py-2.5 print:py-1.5 text-center font-mono font-bold text-slate-500 ${
-                            isThermal ? 'pe-1' : 'px-2.5 border border-slate-200/80'
-                          }`}
-                        >
+                      <tr key={idx} className={idx % 2 === 1 ? 'bg-slate-50' : 'bg-white'}>
+                        <td dir="ltr" className={`py-2 print:py-1.5 px-1.5 text-center font-mono font-black text-slate-700 border ${gridBorder}`}>
                           {idx + 1}
                         </td>
-                        <td
-                          className={`py-2.5 print:py-1.5 font-bold text-slate-900 ${
-                            isThermal ? 'pe-1.5' : 'px-3 border border-slate-200/80'
-                          }`}
-                        >
+                        <td className={`py-2 print:py-1.5 px-2.5 font-bold text-slate-950 border ${gridBorder}`}>
                           <div>{isAr ? item.nameAr : item.nameEn || item.nameAr}</div>
                           {Number(item.discount || 0) > 0 && (
-                            <div className="text-[0.78em] text-rose-600 font-semibold">
-                              {isAr ? 'خصم الصنف:' : 'Disc:'} -{Number(item.discount).toFixed(2)}
+                            <div className="text-[0.76em] text-rose-600 font-semibold">
+                              {isAr ? 'خصم الصنف:' : 'Disc:'}{' '}
+                              <span dir="ltr" className="font-mono">
+                                -{Number(item.discount).toFixed(2)}
+                              </span>
                             </div>
                           )}
                         </td>
-                        <td
-                          dir="ltr"
-                          className={`py-2.5 print:py-1.5 text-center font-mono font-extrabold tabular-nums ${
-                            isThermal ? 'px-1' : 'px-2.5 border border-slate-200/80'
-                          }`}
-                        >
+                        <td dir="ltr" className={`py-2 print:py-1.5 px-1.5 text-center font-mono font-extrabold tabular-nums text-slate-900 border ${gridBorder}`}>
                           {item.qty}
                         </td>
-                        <td
-                          dir="ltr"
-                          className={`py-2.5 print:py-1.5 text-end font-mono tabular-nums text-slate-700 ${
-                            isThermal ? 'px-1' : 'px-2.5 border border-slate-200/80'
-                          }`}
-                        >
+                        <td dir="ltr" className={`py-2 print:py-1.5 px-2 text-center font-mono tabular-nums text-slate-800 border ${gridBorder}`}>
                           {Number(item.price).toFixed(2)}
                         </td>
-                        <td
-                          dir="ltr"
-                          className={`py-2.5 print:py-1.5 text-end font-mono font-black tabular-nums text-slate-900 ${
-                            isThermal ? 'ps-1' : 'px-3 border border-slate-200/80'
-                          }`}
-                        >
+                        <td dir="ltr" className={`py-2 print:py-1.5 px-2 text-center font-mono font-bold tabular-nums text-emerald-800 border ${gridBorder}`}>
+                          {linePaid.toFixed(2)}
+                        </td>
+                        <td dir="ltr" className={`py-2 print:py-1.5 px-2 text-center font-mono font-black tabular-nums text-slate-950 border ${gridBorder}`}>
                           {lineTotal.toFixed(2)}
                         </td>
                       </tr>
@@ -469,164 +459,236 @@ export default function InvoiceDocumentView({
               </table>
             </div>
 
-            {/* Totals Summary Card + ZATCA QR */}
-            <div
-              className={`pt-3.5 print:pt-2.5 border-t-2 border-slate-800/80 flex ${
-                isThermal ? 'flex-col items-center gap-3' : 'flex-row items-center justify-between gap-6 print:gap-4'
-              }`}
-            >
-              {/* Totals */}
-              <div
-                className={`${
-                  isThermal
-                    ? 'w-full'
-                    : 'flex-1 max-w-xs ms-auto order-2 p-4 print:p-3 rounded-xl bg-slate-50 border border-slate-200'
-                } space-y-1.5 print:space-y-1 text-[0.88em]`}
-              >
-                <div className="flex justify-between">
-                  <span className="text-slate-600 font-semibold">
-                    {isAr ? 'المجموع قبل الضريبة:' : 'Subtotal (Excl. VAT):'}
-                  </span>
-                  <span className="font-mono font-bold tabular-nums">{formatMoney(invoice.subtotal, invoice.currency, lang)}</span>
-                </div>
-                {Number(invoice.discountTotal || 0) > 0 && (
-                  <div className="flex justify-between text-rose-600 font-semibold">
-                    <span>{isAr ? 'الخصم:' : 'Discount:'}</span>
-                    <span className="font-mono font-bold tabular-nums">-{formatMoney(invoice.discountTotal, invoice.currency, lang)}</span>
-                  </div>
-                )}
-                <div className="flex justify-between">
-                  <span className="text-slate-600 font-semibold">
-                    {isAr ? `ضريبة القيمة المضافة (${invoice.vatRate ?? 15}%):` : `VAT (${invoice.vatRate ?? 15}%):`}
-                  </span>
-                  <span className="font-mono font-bold tabular-nums">{formatMoney(invoice.vatAmount, invoice.currency, lang)}</span>
-                </div>
-                <div
-                  className={`flex justify-between pt-2 border-t-2 border-slate-300 text-[1.12em] font-black ${
-                    isCreditNote ? 'text-rose-700' : 'text-teal-800'
-                  }`}
-                >
-                  <span>
-                    {isCreditNote
-                      ? isAr
-                        ? 'إجمالي الإشعار الدائن:'
-                        : 'Credit Note Total:'
-                      : isAr
-                      ? 'الإجمالي المستحق:'
-                      : 'Grand Total:'}
-                  </span>
-                  <span className="font-mono tabular-nums">
-                    {isCreditNote ? '-' : ''}
-                    {formatMoney(invoice.total, invoice.currency, lang)}
-                  </span>
-                </div>
-                {showPaymentStatusBreakdown && (
-                  <div className="pt-2 border-t border-dashed border-slate-300 space-y-1 text-[0.86em]">
-                    <div className="flex justify-between text-emerald-700 font-bold">
-                      <span>{isAr ? 'المدفوع:' : 'Paid:'}</span>
-                      <span className="font-mono tabular-nums">{formatMoney(paidAmt, invoice.currency, lang)}</span>
-                    </div>
-                    <div className="flex justify-between text-rose-700 font-black">
-                      <span>{isAr ? 'المتبقي (ذمم آجلة):' : 'Balance Due (Credit):'}</span>
-                      <span className="font-mono tabular-nums">{formatMoney(dueAmt, invoice.currency, lang)}</span>
-                    </div>
-                  </div>
-                )}
+            {/* 5A. Ruled Totals Breakdown + ZATCA QR Grid */}
+            <div className={`grid ${isThermal ? 'grid-cols-1 gap-2' : 'grid-cols-12 gap-3 print:gap-2.5 items-stretch'}`}>
+              {/* Totals Breakdown Ruled Table */}
+              <div className={`${isThermal ? '' : 'col-span-8'} border-2 border-slate-700 rounded-lg print:rounded-none overflow-hidden`}>
+                <table className="w-full h-full border-collapse text-[0.84em]">
+                  <tbody>
+                    <tr className={`border-b ${gridBorder}`}>
+                      <td className={`px-3 py-1.5 print:py-1 bg-slate-100 font-extrabold text-slate-700 border-e ${gridBorder} w-[56%]`}>
+                        {isAr ? 'المجموع قبل الضريبة' : 'Subtotal (Excl. VAT)'}
+                      </td>
+                      <td dir="ltr" className="px-3 py-1.5 print:py-1 text-end font-mono font-bold tabular-nums text-slate-900">
+                        {formatMoney(invoice.subtotal, invoice.currency, lang)}
+                      </td>
+                    </tr>
+                    {Number(invoice.discountTotal || 0) > 0 && (
+                      <tr className={`border-b ${gridBorder}`}>
+                        <td className={`px-3 py-1.5 print:py-1 bg-slate-100 font-extrabold text-rose-700 border-e ${gridBorder}`}>
+                          {isAr ? 'إجمالي الخصم' : 'Total Discount'}
+                        </td>
+                        <td dir="ltr" className="px-3 py-1.5 print:py-1 text-end font-mono font-bold tabular-nums text-rose-700">
+                          -{formatMoney(invoice.discountTotal, invoice.currency, lang)}
+                        </td>
+                      </tr>
+                    )}
+                    <tr className={`border-b ${gridBorder}`}>
+                      <td className={`px-3 py-1.5 print:py-1 bg-slate-100 font-extrabold text-slate-700 border-e ${gridBorder}`}>
+                        {isAr ? `ضريبة القيمة المضافة (${invoice.vatRate ?? 15}%)` : `VAT (${invoice.vatRate ?? 15}%)`}
+                      </td>
+                      <td dir="ltr" className="px-3 py-1.5 print:py-1 text-end font-mono font-bold tabular-nums text-slate-900">
+                        {formatMoney(invoice.vatAmount, invoice.currency, lang)}
+                      </td>
+                    </tr>
+                    <tr className={dueAmt > 0.01 && !isCreditNote ? `border-b ${gridBorder}` : ''}>
+                      <td className={`px-3 py-1.5 print:py-1 bg-emerald-50 font-extrabold text-emerald-900 border-e ${gridBorder}`}>
+                        {isAr ? 'إجمالي المدفوع' : 'Total Paid'}
+                      </td>
+                      <td dir="ltr" className="px-3 py-1.5 print:py-1 text-end font-mono font-black tabular-nums text-emerald-800 bg-emerald-50/40">
+                        {formatMoney(paidAmt, invoice.currency, lang)}
+                      </td>
+                    </tr>
+                    {dueAmt > 0.01 && !isCreditNote && (
+                      <tr>
+                        <td className={`px-3 py-1.5 print:py-1 bg-amber-50 font-extrabold text-amber-900 border-e ${gridBorder}`}>
+                          {isAr ? 'المتبقي (ذمم آجلة)' : 'Balance Due (Credit)'}
+                        </td>
+                        <td dir="ltr" className="px-3 py-1.5 print:py-1 text-end font-mono font-black tabular-nums text-rose-700 bg-amber-50/40">
+                          {formatMoney(dueAmt, invoice.currency, lang)}
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
               </div>
 
-              {/* ZATCA Phase 1 TLV QR Code */}
+              {/* ZATCA Phase 1 TLV QR Framed Box */}
               {printerSettings?.showQR && qrDataUrl && (
-                <div className={`flex flex-col items-center ${isThermal ? '' : 'order-1'}`}>
+                <div className={`${isThermal ? '' : 'col-span-4'} border-2 border-slate-700 rounded-lg print:rounded-none p-2 print:p-1.5 flex flex-col items-center justify-center bg-white`}>
                   <img
                     src={qrDataUrl}
                     alt="ZATCA TLV QR Code"
-                    className={`${paper === '58mm' ? 'w-28 h-28' : 'w-32 h-32 print:w-24 print:h-24'} border-2 border-slate-200 rounded-2xl p-1.5 bg-white shadow-xs`}
+                    className={`${paper === '58mm' ? 'w-24 h-24' : 'w-24 h-24 print:w-20 print:h-20'} object-contain`}
                   />
-                  <span className="text-[0.72em] font-black text-teal-700 mt-1.5 print:mt-1">ZATCA TLV Base64 QR ✓</span>
+                  <span className="text-[0.68em] font-black text-teal-800 mt-1">ZATCA TLV Base64 QR ✓</span>
                 </div>
               )}
             </div>
 
-            {/* Arabic / English Amount-in-Words (التفقيط) Card Right Below Grand Total */}
+            {/* 5B. VERTICAL STACK: Amount in Words (التفقيط) ON TOP → Prominent Grand Total Due Box DIRECTLY BELOW IT! */}
             <div
-              className={`mt-3.5 print:mt-2.5 px-4 py-2.5 print:py-1.5 rounded-xl border text-center ${
-                isCreditNote
-                  ? 'bg-rose-50/80 border-rose-200 text-rose-900'
-                  : 'bg-teal-50/75 border-teal-200/90 text-teal-950'
-              }`}
+              id="fatora-totals-vertical-stack"
+              className={`border-2 ${isCreditNote ? 'border-rose-800' : 'border-slate-900'} rounded-lg print:rounded-none overflow-hidden`}
             >
-              <span className="text-[0.74em] font-extrabold opacity-75 block mb-0.5">
-                {isAr ? 'المبلغ الإجمالي بالحروف (التفقيط):' : 'Amount in Words:'}
-              </span>
-              <p className="font-black text-[0.94em] leading-relaxed">{amountInWords}</p>
-            </div>
-
-            {/* Bank IBAN + Stamp + Digital Signature (A4 / A5) */}
-            {!isThermal && (
-              <div className="mt-4 print:mt-2.5 pt-3.5 print:pt-2 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-4 print:gap-3 items-end">
-                <div className="text-[0.82em] space-y-1 print:space-y-0.5">
-                  {company?.bankName && <p className="font-extrabold text-slate-800">🏦 {company.bankName}</p>}
-                  {company?.iban && (
-                    <p className="text-slate-600">
-                      IBAN: <span dir="ltr" className="font-mono font-bold text-slate-900">{company.iban}</span>
-                    </p>
-                  )}
-                  {invoice.notes && <p className="text-slate-500 pt-1 print:pt-0.5">📝 {invoice.notes}</p>}
+              {/* TOP BOX: Amount in Words (التفقيط باللغة العربية) */}
+              <div
+                id="fatora-tafqeet-box"
+                className={`px-4 py-2 print:py-1.5 text-center border-b-2 ${
+                  isCreditNote
+                    ? 'bg-rose-50 border-rose-700 text-rose-950'
+                    : 'bg-teal-50/90 border-slate-800 text-teal-950'
+                }`}
+              >
+                <div className="text-[0.74em] font-extrabold text-slate-600">
+                  {isAr ? 'المبلغ الإجمالي بالحروف (التفقيط):' : 'Total Amount in Words:'}
                 </div>
-
-                <div className="flex items-center justify-end gap-4">
-                  {printerSettings?.showStamp && (
-                    <div className="text-center">
-                      {company?.stampDataUrl ? (
-                        <img src={company.stampDataUrl} alt="Company Stamp" className="h-16 print:h-12 object-contain mx-auto" />
-                      ) : (
-                        <div className="w-16 h-16 print:w-12 print:h-12 rounded-full border-2 border-dashed border-teal-700/60 flex items-center justify-center text-[9px] font-black text-teal-800 text-center leading-tight p-1 rotate-[-8deg]">
-                          {isAr ? 'ختم المنشأة' : 'OFFICIAL STAMP'}
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {printerSettings?.showSignature && (
-                    <div className="text-center">
-                      {company?.signatureDataUrl ? (
-                        <img src={company.signatureDataUrl} alt="Signature" className="h-14 print:h-11 max-w-[130px] object-contain mx-auto" />
-                      ) : (
-                        <div className="w-28 border-b border-slate-400 h-10 print:h-7" />
-                      )}
-                      <p className="text-[0.72em] text-slate-500 font-bold mt-1">
-                        {isAr ? 'التوقيع المعتمد' : 'Authorized Signature'}
-                      </p>
-                    </div>
-                  )}
-                </div>
+                <p className="font-black text-[0.95em] leading-snug mt-0.5">{amountInWords}</p>
               </div>
-            )}
 
-            {/* Barcode Strip */}
-            {printerSettings?.showBarcode && (
-              <div className="mt-4 print:mt-2.5 pt-3 print:pt-2 border-t border-dashed border-slate-200 flex flex-col items-center">
-                <div className="barcode-bars h-8 print:h-6 w-44 opacity-85" />
-                <span dir="ltr" className="text-[0.72em] font-mono font-bold tracking-widest text-slate-600 mt-0.5">
-                  {invoice.number}
+              {/* BOTTOM BOX (DIRECTLY UNDERNEATH TAFQEET — NOT SIDE BY SIDE): Grand Total Due in Prominent Numbers */}
+              <div
+                id="fatora-grand-total-box"
+                className={`px-4 py-2.5 print:py-2 flex flex-col items-center justify-center text-center ${
+                  isCreditNote ? 'bg-rose-100/85 text-rose-900' : 'bg-slate-900 text-white'
+                }`}
+              >
+                <span className={`text-[0.78em] font-extrabold ${isCreditNote ? 'text-rose-800' : 'text-teal-300'}`}>
+                  {isCreditNote
+                    ? isAr
+                      ? 'إجمالي الإشعار الدائن بالأرقام (Credit Note Total)'
+                      : 'Credit Note Total Due'
+                    : isAr
+                    ? 'المبلغ الإجمالي المستحق بالأرقام (Grand Total Due)'
+                    : 'Grand Total Due (Numbers)'}
+                </span>
+                <span dir="ltr" className="font-mono font-black text-[1.45em] print:text-[1.35em] tracking-tight tabular-nums mt-0.5">
+                  {isCreditNote ? '-' : ''}
+                  {formatMoney(invoice.total, invoice.currency, lang)}
                 </span>
               </div>
+            </div>
+
+            {/* Bank IBAN + Stamp + Authorized Signature + Barcode Row (Ruled Compact Grid for 1-Page A4) */}
+            {!isThermal && (
+              <div className="border border-slate-400 rounded-lg print:rounded-none overflow-hidden">
+                <div className="grid grid-cols-12 divide-x divide-x-reverse divide-slate-400 items-center">
+                  {/* Bank & Notes Cell */}
+                  <div className="col-span-5 p-2.5 print:p-2 text-[0.78em] space-y-0.5">
+                    {company?.bankName && <p className="font-extrabold text-slate-800">🏦 {company.bankName}</p>}
+                    {company?.iban && (
+                      <p className="text-slate-700">
+                        IBAN: <span dir="ltr" className="font-mono font-bold text-slate-950">{company.iban}</span>
+                      </p>
+                    )}
+                    {invoice.notes && <p className="text-slate-600">📝 {invoice.notes}</p>}
+                    {!company?.bankName && !company?.iban && !invoice.notes && (
+                      <p className="text-slate-500 font-semibold">{welcomeFooter}</p>
+                    )}
+                  </div>
+
+                  {/* Barcode Cell */}
+                  <div className="col-span-3 p-2 print:p-1.5 flex flex-col items-center justify-center">
+                    {printerSettings?.showBarcode && (
+                      <>
+                        <div className="barcode-bars h-7 print:h-6 w-32 opacity-90" />
+                        <span dir="ltr" className="text-[0.68em] font-mono font-bold tracking-wider text-slate-700 mt-0.5">
+                          {invoice.number}
+                        </span>
+                      </>
+                    )}
+                  </div>
+
+                  {/* Stamp & Signature Cell */}
+                  <div className="col-span-4 p-2 print:p-1.5 flex items-center justify-around gap-2">
+                    {printerSettings?.showStamp && (
+                      <div className="text-center">
+                        {company?.stampDataUrl ? (
+                          <img src={company.stampDataUrl} alt="Company Stamp" className="h-12 print:h-11 object-contain mx-auto" />
+                        ) : (
+                          <div className="w-12 h-12 print:w-11 print:h-11 rounded-full border-2 border-dashed border-teal-700/70 flex items-center justify-center text-[8px] font-black text-teal-800 text-center leading-tight p-1 rotate-[-8deg]">
+                            {isAr ? 'ختم المنشأة' : 'STAMP'}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    {printerSettings?.showSignature && (
+                      <div className="text-center">
+                        {company?.signatureDataUrl ? (
+                          <img src={company.signatureDataUrl} alt="Signature" className="h-10 max-w-[96px] object-contain mx-auto" />
+                        ) : (
+                          <div className="w-20 border-b border-slate-500 h-7" />
+                        )}
+                        <p className="text-[0.68em] text-slate-600 font-bold mt-0.5">
+                          {isAr ? 'التوقيع المعتمد' : 'Signature'}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
             )}
 
-            {/* Customizable Detailed Footer (Bank Accounts, Warranty/Return Terms, Branch Contacts) Below Barcode */}
-            <div className="mt-3 print:mt-2 pt-2.5 print:pt-1.5 border-t border-slate-200/80 text-center space-y-1.5 print:space-y-1">
-              {customFooterNotes && (
-                <div className="px-3 py-2 print:py-1.5 rounded-xl bg-slate-50/90 border border-slate-200/80 text-[0.78em] font-semibold text-slate-700 whitespace-pre-line leading-relaxed">
-                  {customFooterNotes}
-                </div>
+            {/* Optional Custom Footer Terms / Notes Box */}
+            {customFooterNotes && (
+              <div className={`px-3 py-1.5 print:py-1 rounded-lg print:rounded-none bg-slate-50 border ${gridBorder} text-center text-[0.75em] font-semibold text-slate-700 whitespace-pre-line leading-snug`}>
+                {customFooterNotes}
+              </div>
+            )}
+          </div>
+
+          {/* 6. PERMANENT BOTTOM ORGANIZATION FOOTER BAR (Full-Width Strip at the Very Bottom of Every Invoice) */}
+          <div
+            id="fatora-bottom-org-footer"
+            className={`mt-auto border-t-2 border-slate-900 bg-slate-100 px-3 py-2 print:py-1.5 text-center text-[0.76em] text-slate-900`}
+          >
+            <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 font-bold leading-snug">
+              <span className="font-black text-slate-950">{isAr ? companyDisplayAr : companyDisplayEn || companyDisplayAr}</span>
+              {company?.crNumber?.trim() && (
+                <>
+                  <span className="text-slate-400">|</span>
+                  <span>
+                    {isAr ? 'س.ت:' : 'CR:'}{' '}
+                    <span dir="ltr" className="font-mono font-black">
+                      {company.crNumber}
+                    </span>
+                  </span>
+                </>
               )}
-              <p className="text-[0.8em] font-bold text-slate-600">{welcomeFooter}</p>
+              {company?.vatNumber?.trim() && (
+                <>
+                  <span className="text-slate-400">|</span>
+                  <span>
+                    {isAr ? 'الرقم الضريبي:' : 'VAT:'}{' '}
+                    <span dir="ltr" className="font-mono font-black">
+                      {company.vatNumber}
+                    </span>
+                  </span>
+                </>
+              )}
+              {company?.phone?.trim() && (
+                <>
+                  <span className="text-slate-400">|</span>
+                  <span>
+                    {isAr ? 'هاتف:' : 'Tel:'}{' '}
+                    <span dir="ltr" className="font-mono font-black whitespace-nowrap">
+                      {company.phone}
+                    </span>
+                  </span>
+                </>
+              )}
+              {(company?.addressAr?.trim() || company?.addressEn?.trim()) && (
+                <>
+                  <span className="text-slate-400">|</span>
+                  <span>{isAr ? company.addressAr || company.addressEn : company.addressEn || company.addressAr}</span>
+                </>
+              )}
             </div>
           </div>
         </div>
       </div>
 
-      {/* Optional ZATCA TLV Decoded Inspector */}
+      {/* Optional ZATCA TLV Decoded Inspector (Screen Only) */}
       {showTlvInspector && decodedTlv && (
         <div className="max-w-[820px] mx-auto p-4 rounded-2xl bg-teal-50/80 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 text-xs space-y-2 no-print">
           <div className="flex items-center justify-between gap-2">

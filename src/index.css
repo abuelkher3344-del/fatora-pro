@@ -132,6 +132,10 @@
     page-break-inside: avoid !important;
   }
 
+  #fatora-print-area table {
+    border-collapse: collapse !important;
+  }
+
   #fatora-print-area tr,
   #fatora-print-area thead {
     break-inside: avoid !important;

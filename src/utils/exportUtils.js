@@ -21,8 +21,8 @@ export function formatMoney(amount, currency = 'SAR', lang = 'ar') {
 }
 
 /**
- * Formats Date & Time strictly with English/Latin digits: DD/MM/YYYY - hh:mm AM/PM
- * Example: 06/12/2026 - 01:38 AM
+ * Formats Date & Time strictly with English/Latin digits and seconds: YYYY/MM/DD - hh:mm:ss AM/PM
+ * Example: 2026/08/06 - 02:14:37 AM
  */
 export function formatEnglishDateTime(dateInput) {
   const d = dateInput ? new Date(dateInput) : new Date();
@@ -36,7 +36,8 @@ export function formatEnglishDateTime(dateInput) {
   if (hours === 0) hours = 12;
   const hh = String(hours).padStart(2, '0');
   const min = String(d.getMinutes()).padStart(2, '0');
-  return `${dd}/${mm}/${yyyy} - ${hh}:${min} ${ampm}`;
+  const sec = String(d.getSeconds()).padStart(2, '0');
+  return `${yyyy}/${mm}/${dd} - ${hh}:${min}:${sec} ${ampm}`;
 }
 
 export function formatEnglishDateOnly(dateInput) {
@@ -45,7 +46,24 @@ export function formatEnglishDateOnly(dateInput) {
   const dd = String(d.getDate()).padStart(2, '0');
   const mm = String(d.getMonth() + 1).padStart(2, '0');
   const yyyy = d.getFullYear();
-  return `${dd}/${mm}/${yyyy}`;
+  return `${yyyy}/${mm}/${dd}`;
+}
+
+/**
+ * Computes per-item paid amount cleanly for the 6-column Tax Invoice table.
+ * Uses explicit item.paid when provided, otherwise derives proportionally from invoice payment state.
+ */
+export function computeItemPaidAmount(item, lineTotal, invoice) {
+  if (item && item.paid !== undefined && item.paid !== null && item.paid !== '') {
+    return Math.max(0, Number(item.paid) || 0);
+  }
+  const invTotal = Number(invoice?.total || 0);
+  const invPaid = Number(invoice?.paidAmount ?? (invoice?.status === 'credit' ? 0 : invTotal));
+  if (invoice?.type === 'credit_note') return lineTotal;
+  if (invoice?.status === 'credit' || invPaid <= 0.001) return 0;
+  if (invTotal <= 0.001 || invPaid >= invTotal - 0.01) return lineTotal;
+  const ratio = Math.max(0, Math.min(1, invPaid / invTotal));
+  return Number((lineTotal * ratio).toFixed(2));
 }
 
 /**
