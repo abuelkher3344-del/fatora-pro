@@ -1,7 +1,13 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import {
   db,
-  seedDatabaseIfEmpty,
+  initCleanDatabase,
+  clearAllBusinessData,
+  loadOptionalDemoData,
+  readCompanyFromLocalStorage,
+  saveCompanyToLocalStorage,
+  readPrinterFromLocalStorage,
+  savePrinterToLocalStorage,
   DEFAULT_COMPANY,
   DEFAULT_PRINTER,
   DEFAULT_SYNC,
@@ -34,8 +40,8 @@ export function AppProvider({ children }) {
   const [users, setUsers] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
 
-  const [company, setCompany] = useState(DEFAULT_COMPANY);
-  const [printerSettings, setPrinterSettings] = useState(DEFAULT_PRINTER);
+  const [company, setCompany] = useState(() => readCompanyFromLocalStorage() || DEFAULT_COMPANY);
+  const [printerSettings, setPrinterSettings] = useState(() => readPrinterFromLocalStorage() || DEFAULT_PRINTER);
   const [syncSettings, setSyncSettings] = useState(DEFAULT_SYNC);
 
   // Active RBAC User & Active Branch
@@ -99,8 +105,19 @@ export function AppProvider({ children }) {
     setStockTransfers(trs);
     setUsers(usrs);
     setAuditLogs(logs);
-    if (compRow?.value) setCompany({ ...DEFAULT_COMPANY, ...compRow.value });
-    if (printRow?.value) setPrinterSettings({ ...DEFAULT_PRINTER, ...printRow.value });
+    const lsComp = readCompanyFromLocalStorage();
+    if (compRow?.value) {
+      const mergedComp = { ...DEFAULT_COMPANY, ...compRow.value, ...(lsComp || {}) };
+      setCompany(mergedComp);
+    } else if (lsComp) {
+      setCompany(lsComp);
+    }
+    const lsPrint = readPrinterFromLocalStorage();
+    if (printRow?.value) {
+      setPrinterSettings({ ...DEFAULT_PRINTER, ...printRow.value, ...(lsPrint || {}) });
+    } else if (lsPrint) {
+      setPrinterSettings(lsPrint);
+    }
     if (syncRow?.value) setSyncSettings({ ...DEFAULT_SYNC, ...syncRow.value });
   }, []);
 
@@ -108,7 +125,7 @@ export function AppProvider({ children }) {
   useEffect(() => {
     let mounted = true;
     (async () => {
-      await seedDatabaseIfEmpty();
+      await initCleanDatabase();
       const params = new URLSearchParams(window.location.search);
       const urlSyncCode = params.get('syncCode');
       if (urlSyncCode) {
@@ -553,20 +570,52 @@ export function AppProvider({ children }) {
     async (next) => {
       const merged = { ...company, ...next };
       setCompany(merged);
+      saveCompanyToLocalStorage(merged);
       await db.kvStore.put({ key: 'company', value: merged, updatedAt: new Date().toISOString() });
+      // Sync custom footer into printerSettings too so invoice footer stays unified
+      if (next.footerAr !== undefined || next.footerEn !== undefined) {
+        const mergedPrinter = {
+          ...printerSettings,
+          footerAr: next.footerAr ?? printerSettings.footerAr,
+          footerEn: next.footerEn ?? printerSettings.footerEn,
+        };
+        setPrinterSettings(mergedPrinter);
+        savePrinterToLocalStorage(mergedPrinter);
+        await db.kvStore.put({ key: 'printer', value: mergedPrinter, updatedAt: new Date().toISOString() });
+      }
       await logAudit('UPDATE_COMPANY', 'company', 'تحديث هوية المنشأة والإعدادات الضريبية');
-      showToast(lang === 'ar' ? 'تم حفظ بيانات الشركة والهوية الرسمية' : 'Company identity saved');
+      showToast(lang === 'ar' ? 'تم حفظ بيانات الشركة والهوية الرسمية فوراً!' : 'Company identity saved!');
     },
-    [company, logAudit, showToast, lang]
+    [company, printerSettings, logAudit, showToast, lang]
   );
 
   const updatePrinter = useCallback(
     async (next) => {
       const merged = { ...printerSettings, ...next };
       setPrinterSettings(merged);
+      savePrinterToLocalStorage(merged);
       await db.kvStore.put({ key: 'printer', value: merged, updatedAt: new Date().toISOString() });
     },
     [printerSettings]
+  );
+
+  const loadDemoPreview = useCallback(async () => {
+    await loadOptionalDemoData();
+    await reloadAllFromDB();
+    showToast(lang === 'ar' ? 'تم تحميل بيانات تجريبية للمعاينة بنجاح!' : 'Demo preview data loaded!');
+  }, [reloadAllFromDB, showToast, lang]);
+
+  const resetCleanWorkspace = useCallback(
+    async (resetCompany = false) => {
+      await clearAllBusinessData(resetCompany);
+      setSelectedPrintInvoiceId(null);
+      await reloadAllFromDB();
+      showToast(
+        lang === 'ar' ? 'تم تفريغ جميع البيانات للبدء بنسخة نظيفة 100%' : 'All business data cleared to clean slate',
+        'info'
+      );
+    },
+    [reloadAllFromDB, showToast, lang]
   );
 
   const updateSync = useCallback(
@@ -696,6 +745,8 @@ export function AppProvider({ children }) {
     updateCompany,
     updatePrinter,
     updateSync,
+    loadDemoPreview,
+    resetCleanWorkspace,
     logAudit,
   };
 

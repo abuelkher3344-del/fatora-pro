@@ -40,6 +40,8 @@ export function exportToExcelCSV(filename, headers, rows) {
 }
 
 export function buildWhatsAppInvoiceUrl(invoice, company, lang = 'ar') {
+  const companyLabelAr = company?.nameAr?.trim() || company?.nameEn?.trim() || 'فاتورة برو';
+  const companyLabelEn = company?.nameEn?.trim() || company?.nameAr?.trim() || 'Fatora Pro';
   const itemsText = (invoice.items || [])
     .map(
       (it, i) =>
@@ -49,39 +51,43 @@ export function buildWhatsAppInvoiceUrl(invoice, company, lang = 'ar') {
 
   const msgAr = [
     `مرحباً ${invoice.customerName || 'عميلنا العزيز'} 👋`,
-    `إليك تفاصيل المستند الصادر من *${company.nameAr}*:`,
+    `إليك تفاصيل المستند الصادر من *${companyLabelAr}*:`,
     `📄 رقم المستند: *${invoice.number}*`,
     `📅 التاريخ: ${new Date(invoice.date).toLocaleDateString('ar-SA')}`,
+    invoice.customerPhone ? `📞 هاتف العميل: ${invoice.customerPhone}` : '',
     `-------------------`,
     itemsText,
     `-------------------`,
     `💰 الإجمالي قبل الضريبة: ${Number(invoice.subtotal || 0).toFixed(2)} ${invoice.currency}`,
     `🧾 ضريبة القيمة المضافة (${invoice.vatRate ?? 15}%): ${Number(invoice.vatAmount || 0).toFixed(2)} ${invoice.currency}`,
     `✅ *الإجمالي المستحق: ${Number(invoice.total || 0).toFixed(2)} ${invoice.currency}*`,
-    company.iban ? `🏦 الآيبان للتحويل: ${company.iban}` : '',
-    `شكراً لتعاملكم معنا!`,
+    company?.iban ? `🏦 الآيبان للتحويل: ${company.iban}` : '',
+    company?.footerAr || `شكراً لتعاملكم معنا!`,
   ]
     .filter(Boolean)
     .join('\n');
 
   const msgEn = [
     `Hello ${invoice.customerName || 'Valued Customer'} 👋`,
-    `Here are the details of your document from *${company.nameEn || company.nameAr}*:`,
+    `Here are the details of your document from *${companyLabelEn}*:`,
     `📄 Reference: *${invoice.number}*`,
     `📅 Date: ${new Date(invoice.date).toLocaleDateString('en-GB')}`,
+    invoice.customerPhone ? `📞 Customer Phone: ${invoice.customerPhone}` : '',
     `-------------------`,
     itemsText,
     `-------------------`,
     `💰 Subtotal: ${Number(invoice.subtotal || 0).toFixed(2)} ${invoice.currency}`,
     `🧾 VAT (${invoice.vatRate ?? 15}%): ${Number(invoice.vatAmount || 0).toFixed(2)} ${invoice.currency}`,
     `✅ *Grand Total: ${Number(invoice.total || 0).toFixed(2)} ${invoice.currency}*`,
-    company.iban ? `🏦 Bank IBAN: ${company.iban}` : '',
-    `Thank you for your business!`,
+    company?.iban ? `🏦 Bank IBAN: ${company.iban}` : '',
+    company?.footerEn || `Thank you for your business!`,
   ]
     .filter(Boolean)
     .join('\n');
 
-  const phone = (invoice.customerPhone || '').replace(/[^\d]/g, '');
+  // Normalize international/local phone number cleanly for WhatsApp wa.me direct chat
+  let phone = (invoice.customerPhone || '').replace(/[^\d]/g, '');
+  if (phone.startsWith('00')) phone = phone.slice(2);
   const text = encodeURIComponent(lang === 'ar' ? msgAr : msgEn);
   return phone ? `https://wa.me/${phone}?text=${text}` : `https://wa.me/?text=${text}`;
 }

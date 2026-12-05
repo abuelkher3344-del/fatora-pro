@@ -10,6 +10,8 @@ import {
   Printer,
   Share2,
   Boxes,
+  Settings,
+  Phone,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { DOC_TYPES, INVOICE_STATUS } from '../i18n/translations';
@@ -79,22 +81,50 @@ export default function Dashboard() {
     <div className="space-y-6 animate-slide-up">
       {/* Executive Welcome Bar */}
       <div className="rounded-3xl bg-gradient-to-br from-slate-900 via-teal-900 to-emerald-900 text-white p-6 shadow-xl flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-        <div className="space-y-1.5">
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 text-xs font-extrabold text-amber-300">
-            🏢 {lang === 'ar' ? activeBranch?.nameAr : activeBranch?.nameEn || activeBranch?.nameAr}
-          </span>
-          <h1 className="text-2xl sm:text-3xl font-black">
-            {lang === 'ar' ? company.nameAr : company.nameEn || company.nameAr}
-          </h1>
-          <p className="text-xs sm:text-sm text-teal-100">
-            {lang === 'ar'
-              ? `الرقم الضريبي: ${company.vatNumber} • نظام فوترة إلكترونية ZATCA QR ومزامنة سحابية لحظية`
-              : `VAT: ${company.vatNumber} • ZATCA TLV QR Invoicing & Offline-First Cloud ERP`}
-          </p>
+        <div className="flex items-start gap-4">
+          {company.logoDataUrl && (
+            <img
+              src={company.logoDataUrl}
+              alt={company.nameAr || 'Logo'}
+              className="w-16 h-16 rounded-2xl object-contain bg-white p-1.5 shadow-md shrink-0"
+            />
+          )}
+          <div className="space-y-1.5">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 text-xs font-extrabold text-amber-300">
+              🏢 {lang === 'ar' ? activeBranch?.nameAr || 'الفرع الرئيسي' : activeBranch?.nameEn || 'Main Branch'}
+            </span>
+            <h1 className="text-2xl sm:text-3xl font-black">
+              {company.nameAr?.trim() || company.nameEn?.trim()
+                ? lang === 'ar'
+                  ? company.nameAr || company.nameEn
+                  : company.nameEn || company.nameAr
+                : lang === 'ar'
+                ? 'مرحباً بك في فاتورة برو'
+                : 'Welcome to Fatora Pro'}
+            </h1>
+            <p className="text-xs sm:text-sm text-teal-100">
+              {company.vatNumber?.trim()
+                ? lang === 'ar'
+                  ? `الرقم الضريبي: ${company.vatNumber} • نظام فوترة إلكترونية ZATCA QR`
+                  : `VAT: ${company.vatNumber} • ZATCA TLV QR Invoicing`
+                : lang === 'ar'
+                ? 'نسخة نظيفة جاهزة لنشاطك التجاري — أضف اسم وشعار منشأتك ورقمك الضريبي من الإعدادات في ثوانٍ.'
+                : 'Clean slate ready for your business — configure your company name, logo, and VAT number in Settings.'}
+            </p>
+          </div>
         </div>
 
         {/* Fast Action Buttons */}
         <div className="flex flex-wrap gap-2.5">
+          {!company.nameAr?.trim() && (
+            <button
+              onClick={() => navigateTo('settings')}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-black text-xs sm:text-sm shadow-md transition"
+            >
+              <Settings className="w-4 h-4" />
+              <span>{lang === 'ar' ? 'إعداد اسم وشعار منشأتك' : 'Setup Company Profile'}</span>
+            </button>
+          )}
           <button
             onClick={() => navigateTo('pos')}
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs sm:text-sm shadow-md transition"
@@ -247,51 +277,76 @@ export default function Dashboard() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {invoices.slice(0, 6).map((inv) => {
-                const dm = DOC_TYPES[inv.type] || DOC_TYPES.tax_invoice;
-                const st = INVOICE_STATUS[inv.status] || INVOICE_STATUS.paid;
-                return (
-                  <tr key={inv.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
-                    <td dir="ltr" className="py-3 px-2 font-mono font-extrabold text-start">
-                      {inv.number}
-                    </td>
-                    <td className="py-3 px-2">
-                      <span className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold ${dm.color}`}>
-                        {dm[lang]}
-                      </span>
-                    </td>
-                    <td className="py-3 px-2 font-bold">{inv.customerName}</td>
-                    <td className="py-3 px-2 text-end font-black tabular-nums">
-                      {formatMoney(inv.total, inv.currency, lang)}
-                    </td>
-                    <td className="py-3 px-2 text-center">
-                      <span className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold ${st.badge}`}>
-                        {st[lang]}
-                      </span>
-                    </td>
-                    <td className="py-3 px-2 text-end">
-                      <div className="inline-flex items-center gap-1.5">
-                        <button
-                          onClick={() => openInPrintStudio(inv.id)}
-                          className="p-2 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 hover:bg-teal-100"
-                          title={lang === 'ar' ? 'معاينة وطباعة' : 'Print Preview'}
-                        >
-                          <Printer className="w-4 h-4" />
-                        </button>
-                        <a
-                          href={buildWhatsAppInvoiceUrl(inv, company, lang)}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100"
-                          title={lang === 'ar' ? 'مشاركة عبر واتساب' : 'Share WhatsApp'}
-                        >
-                          <Share2 className="w-4 h-4" />
-                        </a>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
+              {invoices.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-10 text-center space-y-2">
+                    <p className="text-sm font-extrabold text-slate-600 dark:text-slate-300">
+                      {lang === 'ar' ? 'لا توجد فواتير صادرة بعد — قاعدة البيانات نظيفة وجاهزة لعملك!' : 'No invoices issued yet — clean workspace ready for your business!'}
+                    </p>
+                    <button
+                      onClick={() => navigateTo('invoices')}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-extrabold"
+                    >
+                      <FilePlus2 className="w-4 h-4" />
+                      {lang === 'ar' ? 'إصدار أول فاتورة الآن' : 'Issue First Invoice'}
+                    </button>
+                  </td>
+                </tr>
+              ) : (
+                invoices.slice(0, 6).map((inv) => {
+                  const dm = DOC_TYPES[inv.type] || DOC_TYPES.tax_invoice;
+                  const st = INVOICE_STATUS[inv.status] || INVOICE_STATUS.paid;
+                  return (
+                    <tr key={inv.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                      <td dir="ltr" className="py-3 px-2 font-mono font-extrabold text-start whitespace-nowrap">
+                        {inv.number}
+                      </td>
+                      <td className="py-3 px-2 whitespace-nowrap">
+                        <span className={`inline-block whitespace-nowrap px-2.5 py-1 rounded-lg text-[11px] font-extrabold ${dm.color}`}>
+                          {dm[lang]}
+                        </span>
+                      </td>
+                      <td className="py-3 px-2">
+                        <div className="font-bold">{inv.customerName}</div>
+                        {inv.customerPhone && (
+                          <div dir="ltr" className="text-[11px] font-mono text-slate-500 flex items-center gap-1">
+                            <Phone className="w-3 h-3 text-teal-600" />
+                            {inv.customerPhone}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3 px-2 text-end font-black tabular-nums whitespace-nowrap">
+                        {formatMoney(inv.total, inv.currency, lang)}
+                      </td>
+                      <td className="py-3 px-2 text-center whitespace-nowrap">
+                        <span className={`inline-block whitespace-nowrap px-2.5 py-1 rounded-lg text-[11px] font-extrabold ${st.badge}`}>
+                          {st[lang]}
+                        </span>
+                      </td>
+                      <td className="py-3 px-2 text-end whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            onClick={() => openInPrintStudio(inv.id)}
+                            className="p-2 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 hover:bg-teal-100"
+                            title={lang === 'ar' ? 'معاينة وطباعة' : 'Print Preview'}
+                          >
+                            <Printer className="w-4 h-4" />
+                          </button>
+                          <a
+                            href={buildWhatsAppInvoiceUrl(inv, company, lang)}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100"
+                            title={lang === 'ar' ? 'مشاركة عبر واتساب' : 'Share WhatsApp'}
+                          >
+                            <Share2 className="w-4 h-4" />
+                          </a>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </div>

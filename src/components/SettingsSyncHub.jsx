@@ -18,6 +18,8 @@ import {
   QrCode,
   Loader2,
   Image as ImageIcon,
+  Database,
+  RotateCcw,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { GEMINI_MODELS, testGeminiConnection } from '../services/geminiService';
@@ -47,6 +49,8 @@ export default function SettingsSyncHub() {
     manualDemoMode,
     setManualDemoMode,
     effectiveDemoMode,
+    loadDemoPreview,
+    resetCleanWorkspace,
     showToast,
   } = useApp();
 
@@ -260,6 +264,273 @@ export default function SettingsSyncHub() {
             : 'Local-first storage with zero hardcoded keys, optional cloud sync across PC & Mobile, and AES-256 encrypted backups.'}
         </p>
       </div>
+
+      {/* SECTION 0: Company Identity, Logo, Tax Profile, Footer, Stamp & Electronic Signature (TOP PRIORITY) */}
+      <section className="bg-white dark:bg-slate-900 rounded-2xl border-2 border-teal-500/30 dark:border-teal-800/60 p-5 shadow-sm space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <div className="w-10 h-10 rounded-xl bg-teal-600 text-white flex items-center justify-center shadow-sm">
+              <Building2 className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="font-black text-sm sm:text-base text-slate-900 dark:text-white">
+                {isAr ? 'بيانات منشأتك، الشعار، الرقم الضريبي، التذييل، الختم والتوقيع' : 'Your Company Identity, Logo, Tax Profile, Footer & E-Signature'}
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                {isAr
+                  ? 'تُحفظ فوراً في LocalStorage وتظهر تلقائياً أعلى البرنامج وفي ترويسة جميع الفواتير ورمز ZATCA QR.'
+                  : 'Saved instantly in LocalStorage and applied automatically across the app header, invoices & ZATCA QR.'}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 text-xs">
+          <div>
+            <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">{isAr ? 'الاسم التجاري للشركة / المتجر (عربي)' : 'Business Name (Arabic)'}</label>
+            <input
+              value={companyForm.nameAr || ''}
+              onChange={(e) => setCompanyForm({ ...companyForm, nameAr: e.target.value })}
+              placeholder={isAr ? 'مثال: متجر أو مؤسسة ...' : 'Arabic business name'}
+              className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-bold"
+            />
+          </div>
+          <div>
+            <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">{isAr ? 'الاسم التجاري (إنجليزي)' : 'Business Name (English)'}</label>
+            <input
+              dir="ltr"
+              value={companyForm.nameEn || ''}
+              onChange={(e) => setCompanyForm({ ...companyForm, nameEn: e.target.value })}
+              placeholder="e.g. Your Trading Store LLC"
+              className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+            />
+          </div>
+          <div>
+            <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">{isAr ? 'الرقم الضريبي (VAT Number)' : 'VAT Registration Number'}</label>
+            <input
+              dir="ltr"
+              value={companyForm.vatNumber || ''}
+              onChange={(e) => setCompanyForm({ ...companyForm, vatNumber: e.target.value })}
+              placeholder="310XXXXXXXXX003"
+              className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono"
+            />
+          </div>
+          <div>
+            <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">{isAr ? 'رقم السجل التجاري (CR)' : 'Commercial Register (CR)'}</label>
+            <input
+              dir="ltr"
+              value={companyForm.crNumber || ''}
+              onChange={(e) => setCompanyForm({ ...companyForm, crNumber: e.target.value })}
+              placeholder="1010XXXXXX"
+              className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono"
+            />
+          </div>
+          <div>
+            <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">{isAr ? 'رقم هاتف المنشأة' : 'Business Phone'}</label>
+            <input
+              dir="ltr"
+              value={companyForm.phone || ''}
+              onChange={(e) => setCompanyForm({ ...companyForm, phone: e.target.value })}
+              placeholder="+966 5X XXX XXXX"
+              className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono"
+            />
+          </div>
+          <div>
+            <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">{isAr ? 'العنوان الوطني / الفرع (عربي)' : 'National Address / Branch (AR)'}</label>
+            <input
+              value={companyForm.addressAr || ''}
+              onChange={(e) => setCompanyForm({ ...companyForm, addressAr: e.target.value })}
+              placeholder={isAr ? 'المدينة، الحي، اسم الشارع...' : 'City, District, Street...'}
+              className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+            />
+          </div>
+          <div>
+            <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">{isAr ? 'تذييل الفاتورة المخصص (عربي)' : 'Custom Invoice Footer (Arabic)'}</label>
+            <input
+              value={companyForm.footerAr || ''}
+              onChange={(e) => setCompanyForm({ ...companyForm, footerAr: e.target.value })}
+              placeholder={isAr ? 'مثال: شكراً لتعاملكم معنا — سياسة الاستبدال...' : 'Custom Arabic footer note'}
+              className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+            />
+          </div>
+          <div>
+            <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">{isAr ? 'تذييل الفاتورة المخصص (إنجليزي)' : 'Custom Invoice Footer (English)'}</label>
+            <input
+              dir="ltr"
+              value={companyForm.footerEn || ''}
+              onChange={(e) => setCompanyForm({ ...companyForm, footerEn: e.target.value })}
+              placeholder="Thank you for your business!"
+              className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">{isAr ? 'العملة' : 'Currency'}</label>
+              <select
+                value={companyForm.defaultCurrency || 'SAR'}
+                onChange={(e) => setCompanyForm({ ...companyForm, defaultCurrency: e.target.value })}
+                className="w-full px-2.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-bold"
+              >
+                {CURRENCIES.map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.code} - {isAr ? c.symbolAr : c.symbolEn}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">{isAr ? 'الضريبة %' : 'VAT %'}</label>
+              <input
+                type="number"
+                min="0"
+                max="100"
+                step="0.5"
+                value={companyForm.defaultVatRate ?? 15}
+                onChange={(e) => setCompanyForm({ ...companyForm, defaultVatRate: Number(e.target.value || 0) })}
+                className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono font-bold"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">{isAr ? 'اسم البنك (اختياري)' : 'Bank Name (Optional)'}</label>
+            <input
+              value={companyForm.bankName || ''}
+              onChange={(e) => setCompanyForm({ ...companyForm, bankName: e.target.value })}
+              className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+            />
+          </div>
+          <div className="md:col-span-2">
+            <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">{isAr ? 'رقم الآيبان البنكي IBAN (اختياري)' : 'Bank IBAN (Optional)'}</label>
+            <input
+              dir="ltr"
+              value={companyForm.iban || ''}
+              onChange={(e) => setCompanyForm({ ...companyForm, iban: e.target.value })}
+              placeholder="SAXX XXXX XXXX XXXX XXXX XXXX"
+              className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono"
+            />
+          </div>
+        </div>
+
+        {/* Logo, Digital Stamp & Interactive Touch/Mouse E-Signature Pad */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 pt-2">
+          <div className="lg:col-span-3 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-2.5 text-center">
+            <div className="text-xs font-extrabold">{isAr ? 'شعار منشأتك (Logo)' : 'Your Company Logo'}</div>
+            {companyForm.logoDataUrl ? (
+              <img src={companyForm.logoDataUrl} alt="Logo" className="h-16 mx-auto object-contain rounded" />
+            ) : (
+              <ImageIcon className="w-10 h-10 text-slate-300 mx-auto my-2" />
+            )}
+            <div className="flex justify-center gap-2">
+              <label className="px-3 py-1.5 rounded-xl bg-teal-600 text-white text-[11px] font-bold cursor-pointer">
+                {isAr ? 'رفع شعار' : 'Upload Logo'}
+                <input type="file" accept="image/*" onChange={handleImageUpload('logoDataUrl')} className="hidden" />
+              </label>
+              {companyForm.logoDataUrl && (
+                <button
+                  type="button"
+                  onClick={() => setCompanyForm({ ...companyForm, logoDataUrl: '' })}
+                  className="p-1.5 rounded-xl bg-rose-100 text-rose-600"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="lg:col-span-3 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-2.5 text-center">
+            <div className="text-xs font-extrabold">{isAr ? 'الختم الرسمي (Stamp)' : 'Official Stamp'}</div>
+            {companyForm.stampDataUrl ? (
+              <img src={companyForm.stampDataUrl} alt="Stamp" className="h-16 mx-auto object-contain rounded" />
+            ) : (
+              <div className="w-14 h-14 rounded-full border-2 border-dashed border-teal-500/60 text-[9px] font-bold text-teal-600 flex items-center justify-center mx-auto">
+                {isAr ? 'ختم اختياري' : 'Optional'}
+              </div>
+            )}
+            <div className="flex justify-center gap-2">
+              <label className="px-3 py-1.5 rounded-xl bg-indigo-600 text-white text-[11px] font-bold cursor-pointer">
+                {isAr ? 'رفع ختم' : 'Upload Stamp'}
+                <input type="file" accept="image/*" onChange={handleImageUpload('stampDataUrl')} className="hidden" />
+              </label>
+              {companyForm.stampDataUrl && (
+                <button
+                  type="button"
+                  onClick={() => setCompanyForm({ ...companyForm, stampDataUrl: '' })}
+                  className="p-1.5 rounded-xl bg-rose-100 text-rose-600"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="lg:col-span-6 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <div className="text-xs font-extrabold flex items-center gap-1.5">
+                <PenTool className="w-3.5 h-3.5 text-teal-600" />
+                {isAr ? 'التوقيع الإلكتروني (بالماوس أو اللمس)' : 'Electronic Signature Pad (Mouse / Touch)'}
+              </div>
+              {companyForm.signatureDataUrl && (
+                <span className="text-[10px] font-bold text-emerald-600">{isAr ? '✓ محفوظ' : '✓ Saved'}</span>
+              )}
+            </div>
+            <canvas
+              ref={canvasRef}
+              width={420}
+              height={110}
+              onPointerDown={startDraw}
+              onPointerMove={moveDraw}
+              onPointerUp={endDraw}
+              onPointerLeave={endDraw}
+              className="w-full h-24 bg-white rounded-xl border border-slate-300 touch-none cursor-crosshair"
+            />
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={clearSignatureCanvas}
+                className="px-3 py-1.5 rounded-xl bg-slate-200 dark:bg-slate-700 text-[11px] font-bold"
+              >
+                {isAr ? 'مسح اللوحة' : 'Clear Pad'}
+              </button>
+              <button
+                type="button"
+                onClick={saveCanvasSignature}
+                className="px-4 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-extrabold"
+              >
+                {isAr ? 'اعتماد التوقيع الإلكتروني' : 'Save E-Signature'}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={loadDemoPreview}
+              className="px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-xs font-extrabold flex items-center gap-1.5"
+            >
+              <Database className="w-3.5 h-3.5" />
+              {isAr ? 'تحميل بيانات تجريبية للمعاينة' : 'Load Optional Demo Data'}
+            </button>
+            <button
+              type="button"
+              onClick={() => resetCleanWorkspace(false)}
+              className="px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-300 text-xs font-bold flex items-center gap-1.5"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              {isAr ? 'تفريغ البيانات (نسخة نظيفة)' : 'Clear Data (Clean Slate)'}
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => updateCompany(companyForm)}
+            className="px-6 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-extrabold shadow-sm transition"
+          >
+            {isAr ? 'حفظ كافة بيانات المنشأة فوراً' : 'Save Company Profile'}
+          </button>
+        </div>
+      </section>
 
       {/* SECTION 1: Gemini AI Configuration */}
       <section className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm space-y-4">
@@ -596,225 +867,7 @@ export default function SettingsSyncHub() {
         </div>
       </section>
 
-      {/* SECTION 3: Company Identity, Logo, Stamp & Electronic Signature */}
-      <section className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm space-y-5">
-        <div className="flex items-center gap-2">
-          <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-600 flex items-center justify-center">
-            <Building2 className="w-5 h-5" />
-          </div>
-          <div>
-            <h3 className="font-extrabold text-sm text-slate-900 dark:text-white">
-              {isAr ? 'هوية المنشأة، الرقم الضريبي، الشعار، الختم، والتوقيع الإلكتروني' : 'Company Identity, Tax Profile, Stamp & E-Signature'}
-            </h3>
-            <p className="text-[11px] text-slate-500">
-              {isAr
-                ? 'تظهر تلقائياً على جميع الفواتير الضريبية وعروض الأسعار ورمز QR التشفيري (ZATCA).'
-                : 'Appears automatically across all Tax Invoices, Quotations, Print Studio layouts & ZATCA QR.'}
-            </p>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 text-xs">
-          <div>
-            <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">{isAr ? 'اسم المنشأة (عربي)' : 'Company Name (Arabic)'}</label>
-            <input
-              value={companyForm.nameAr || ''}
-              onChange={(e) => setCompanyForm({ ...companyForm, nameAr: e.target.value })}
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-bold"
-            />
-          </div>
-          <div>
-            <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">{isAr ? 'اسم المنشأة (إنجليزي)' : 'Company Name (English)'}</label>
-            <input
-              dir="ltr"
-              value={companyForm.nameEn || ''}
-              onChange={(e) => setCompanyForm({ ...companyForm, nameEn: e.target.value })}
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
-            />
-          </div>
-          <div>
-            <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">{isAr ? 'الرقم الضريبي (15 رقم)' : 'VAT Registration Number'}</label>
-            <input
-              dir="ltr"
-              value={companyForm.vatNumber || ''}
-              onChange={(e) => setCompanyForm({ ...companyForm, vatNumber: e.target.value })}
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono"
-            />
-          </div>
-          <div>
-            <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">{isAr ? 'السجل التجاري' : 'CR Number'}</label>
-            <input
-              dir="ltr"
-              value={companyForm.crNumber || ''}
-              onChange={(e) => setCompanyForm({ ...companyForm, crNumber: e.target.value })}
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono"
-            />
-          </div>
-          <div>
-            <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">{isAr ? 'الهاتف' : 'Phone'}</label>
-            <input
-              dir="ltr"
-              value={companyForm.phone || ''}
-              onChange={(e) => setCompanyForm({ ...companyForm, phone: e.target.value })}
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono"
-            />
-          </div>
-          <div>
-            <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">{isAr ? 'العنوان' : 'Address'}</label>
-            <input
-              value={companyForm.addressAr || ''}
-              onChange={(e) => setCompanyForm({ ...companyForm, addressAr: e.target.value })}
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
-            />
-          </div>
-          <div>
-            <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">{isAr ? 'اسم البنك' : 'Bank Name'}</label>
-            <input
-              value={companyForm.bankName || ''}
-              onChange={(e) => setCompanyForm({ ...companyForm, bankName: e.target.value })}
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
-            />
-          </div>
-          <div>
-            <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">{isAr ? 'رقم الآيبان (IBAN)' : 'Bank IBAN'}</label>
-            <input
-              dir="ltr"
-              value={companyForm.iban || ''}
-              onChange={(e) => setCompanyForm({ ...companyForm, iban: e.target.value })}
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono"
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">{isAr ? 'العملة' : 'Currency'}</label>
-              <select
-                value={companyForm.defaultCurrency || 'SAR'}
-                onChange={(e) => setCompanyForm({ ...companyForm, defaultCurrency: e.target.value })}
-                className="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-bold"
-              >
-                {CURRENCIES.map((c) => (
-                  <option key={c.code} value={c.code}>
-                    {c.code} - {isAr ? c.symbolAr : c.symbolEn}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">{isAr ? 'نسبة الضريبة %' : 'VAT %'}</label>
-              <input
-                type="number"
-                min="0"
-                max="100"
-                step="0.5"
-                value={companyForm.defaultVatRate ?? 15}
-                onChange={(e) => setCompanyForm({ ...companyForm, defaultVatRate: Number(e.target.value || 0) })}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono font-bold"
-              />
-            </div>
-          </div>
-        </div>
-
-        {/* Logo, Digital Stamp & Interactive Touch/Mouse E-Signature Pad */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 pt-2">
-          {/* Logo Upload */}
-          <div className="lg:col-span-3 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-2.5 text-center">
-            <div className="text-xs font-extrabold">{isAr ? 'شعار الشركة (Logo)' : 'Company Logo'}</div>
-            {companyForm.logoDataUrl ? (
-              <img src={companyForm.logoDataUrl} alt="Logo" className="h-16 mx-auto object-contain rounded" />
-            ) : (
-              <ImageIcon className="w-10 h-10 text-slate-300 mx-auto my-2" />
-            )}
-            <div className="flex justify-center gap-2">
-              <label className="px-3 py-1.5 rounded-xl bg-teal-600 text-white text-[11px] font-bold cursor-pointer">
-                {isAr ? 'رفع شعار' : 'Upload Logo'}
-                <input type="file" accept="image/*" onChange={handleImageUpload('logoDataUrl')} className="hidden" />
-              </label>
-              {companyForm.logoDataUrl && (
-                <button
-                  onClick={() => setCompanyForm({ ...companyForm, logoDataUrl: '' })}
-                  className="p-1.5 rounded-xl bg-rose-100 text-rose-600"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Official Stamp Upload */}
-          <div className="lg:col-span-3 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-2.5 text-center">
-            <div className="text-xs font-extrabold">{isAr ? 'الختم الرسمي (Stamp)' : 'Official Stamp'}</div>
-            {companyForm.stampDataUrl ? (
-              <img src={companyForm.stampDataUrl} alt="Stamp" className="h-16 mx-auto object-contain rounded" />
-            ) : (
-              <div className="w-14 h-14 rounded-full border-2 border-dashed border-teal-500/60 text-[9px] font-bold text-teal-600 flex items-center justify-center mx-auto">
-                {isAr ? 'ختم افتراضي' : 'Auto Stamp'}
-              </div>
-            )}
-            <div className="flex justify-center gap-2">
-              <label className="px-3 py-1.5 rounded-xl bg-indigo-600 text-white text-[11px] font-bold cursor-pointer">
-                {isAr ? 'رفع ختم' : 'Upload Stamp'}
-                <input type="file" accept="image/*" onChange={handleImageUpload('stampDataUrl')} className="hidden" />
-              </label>
-              {companyForm.stampDataUrl && (
-                <button
-                  onClick={() => setCompanyForm({ ...companyForm, stampDataUrl: '' })}
-                  className="p-1.5 rounded-xl bg-rose-100 text-rose-600"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Interactive E-Signature Canvas Pad */}
-          <div className="lg:col-span-6 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <div className="text-xs font-extrabold flex items-center gap-1.5">
-                <PenTool className="w-3.5 h-3.5 text-teal-600" />
-                {isAr ? 'التوقيع الإلكتروني (ارسم بالماوس أو اللمس)' : 'Electronic Signature Pad (Mouse / Touch)'}
-              </div>
-              {companyForm.signatureDataUrl && (
-                <span className="text-[10px] font-bold text-emerald-600">{isAr ? '✓ محفوظ' : '✓ Saved'}</span>
-              )}
-            </div>
-            <canvas
-              ref={canvasRef}
-              width={420}
-              height={110}
-              onPointerDown={startDraw}
-              onPointerMove={moveDraw}
-              onPointerUp={endDraw}
-              onPointerLeave={endDraw}
-              className="w-full h-24 bg-white rounded-xl border border-slate-300 touch-none cursor-crosshair"
-            />
-            <div className="flex items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={clearSignatureCanvas}
-                className="px-3 py-1.5 rounded-xl bg-slate-200 dark:bg-slate-700 text-[11px] font-bold"
-              >
-                {isAr ? 'مسح اللوحة' : 'Clear Pad'}
-              </button>
-              <button
-                type="button"
-                onClick={saveCanvasSignature}
-                className="px-4 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-extrabold"
-              >
-                {isAr ? 'اعتماد التوقيع الإلكتروني' : 'Save E-Signature'}
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <div className="flex justify-end pt-2">
-          <button
-            onClick={() => updateCompany(companyForm)}
-            className="px-6 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-extrabold shadow-sm transition"
-          >
-            {isAr ? 'حفظ كافة بيانات المنشأة والهوية' : 'Save Company Profile'}
-          </button>
-        </div>
-      </section>
+      {/* End of Settings Sections */}
     </div>
   );
 }

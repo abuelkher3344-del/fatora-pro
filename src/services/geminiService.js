@@ -136,10 +136,25 @@ function demoParseInvoice({ text, products, customers, vatRate = 15, currency = 
 
   if (items.length === 0) {
     const fallbackNums = [...textWithoutDiscount.matchAll(/\b(\d{1,2})\b/g)].map((m) => Number(m[1])).filter((n) => n > 0 && n < 100);
-    items.push(
-      { productId: products[0]?.id || '', nameAr: products[0]?.nameAr || 'طابعة فواتير حرارية 80mm', nameEn: products[0]?.nameEn || '80mm Thermal Printer', qty: fallbackNums[0] || 2, price: products[0]?.price || 420, discount: 0 },
-      { productId: products[2]?.id || '', nameAr: products[2]?.nameAr || 'كرتون ورق حراري 80mm', nameEn: products[2]?.nameEn || 'Thermal Paper Box', qty: fallbackNums[1] || 3, price: products[2]?.price || 135, discount: 0 }
-    );
+    if (products.length > 0) {
+      items.push({
+        productId: products[0].id,
+        nameAr: products[0].nameAr,
+        nameEn: products[0].nameEn,
+        qty: fallbackNums[0] || 1,
+        price: products[0].price,
+        discount: 0,
+      });
+    } else {
+      items.push({
+        productId: '',
+        nameAr: 'بند مبيعات / خدمة',
+        nameEn: 'Sales Item / Service',
+        qty: fallbackNums[0] || 1,
+        price: 100,
+        discount: 0,
+      });
+    }
   }
   const docType = lower.includes('عرض سعر') || lower.includes('quotation') || lower.includes('quote')
     ? 'quotation'
@@ -283,7 +298,7 @@ export async function scanReceiptExpense({ apiKey, model, demoMode, filePayload,
 
 // ---------- 3. AI CFO & Tax Advisor ----------
 function demoCfoAnalysis({ metrics, overdueInvoices, lowStockProducts, currency, lang }) {
-  const forecastProfit = Math.round(metrics.netProfit * 1.18 + 1850);
+  const forecastProfit = metrics.netProfit > 0 ? Math.round(metrics.netProfit * 1.18) : 0;
   const collectionDrafts = overdueInvoices.map((inv) => ({
     invoiceNumber: inv.number,
     customerName: inv.customerName,

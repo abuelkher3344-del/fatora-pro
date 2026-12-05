@@ -32,8 +32,8 @@ export function generateZatcaTLVBase64({
     : new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
 
   const chunks = [
-    encodeTLVField(1, sellerName || 'Fatora Pro Enterprise'),
-    encodeTLVField(2, vatNumber || '310123456700003'),
+    encodeTLVField(1, sellerName || 'Fatora Pro'),
+    encodeTLVField(2, vatNumber || '000000000000000'),
     encodeTLVField(3, isoTime),
     encodeTLVField(4, Number(invoiceTotal || 0).toFixed(2)),
     encodeTLVField(5, Number(vatTotal || 0).toFixed(2)),

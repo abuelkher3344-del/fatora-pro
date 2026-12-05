@@ -44,10 +44,43 @@ export default function PrinterStudio() {
 
   const [connecting, setConnecting] = useState(false);
 
-  const activeInvoice = useMemo(
-    () => invoices.find((i) => i.id === selectedPrintInvoiceId) || invoices[0] || null,
-    [invoices, selectedPrintInvoiceId]
-  );
+  const activeInvoice = useMemo(() => {
+    const found = invoices.find((i) => i.id === selectedPrintInvoiceId) || invoices[0];
+    if (found) return found;
+    // Live layout preview stub using the user's real configured company identity when 0 invoices exist yet
+    const vatRate = Number(company.defaultVatRate ?? 15);
+    const sub = 100;
+    const vat = Number(((sub * vatRate) / 100).toFixed(2));
+    return {
+      id: 'preview-sample',
+      isPreviewOnly: true,
+      number: 'INV-PREVIEW-001',
+      type: 'tax_invoice',
+      status: 'draft',
+      customerName: lang === 'ar' ? 'اسم العميل (معاينة)' : 'Customer Name (Preview)',
+      customerPhone: '+966 5X XXX XXXX',
+      customerVat: '',
+      date: new Date().toISOString(),
+      currency: company.defaultCurrency || 'SAR',
+      vatRate,
+      paymentMethod: 'cash',
+      discountTotal: 0,
+      subtotal: sub,
+      vatAmount: vat,
+      total: Number((sub + vat).toFixed(2)),
+      createdBy: '',
+      notes: '',
+      items: [
+        {
+          nameAr: 'صنف / خدمة (معاينة لتصميم الفاتورة)',
+          nameEn: 'Sample Item (Invoice Layout Preview)',
+          qty: 1,
+          price: sub,
+          discount: 0,
+        },
+      ],
+    };
+  }, [invoices, selectedPrintInvoiceId, company.defaultCurrency, company.defaultVatRate, lang]);
 
   const handlePairBluetooth = async () => {
     setConnecting(true);
@@ -158,11 +191,17 @@ export default function PrinterStudio() {
               onChange={(e) => setSelectedPrintInvoiceId(e.target.value)}
               className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-extrabold"
             >
-              {invoices.map((inv) => (
-                <option key={inv.id} value={inv.id}>
-                  {inv.number} — {inv.customerName} ({Number(inv.total).toFixed(2)} {inv.currency})
+              {invoices.length === 0 ? (
+                <option value="preview-sample">
+                  {lang === 'ar' ? 'معاينة تصميم الفاتورة (لا توجد فواتير صادرة بعد)' : 'Layout Preview (No issued invoices yet)'}
                 </option>
-              ))}
+              ) : (
+                invoices.map((inv) => (
+                  <option key={inv.id} value={inv.id}>
+                    {inv.number} — {inv.customerName} ({Number(inv.total).toFixed(2)} {inv.currency})
+                  </option>
+                ))
+              )}
             </select>
           </div>
 

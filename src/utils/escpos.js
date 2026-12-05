@@ -20,8 +20,9 @@ export function buildEscPosReceiptBytes({ company, invoice, printerSettings, tlv
   push([0x1b, 0x45, 0x01]);
   text(company.nameEn || company.nameAr || 'FATORA PRO');
   push([0x1b, 0x45, 0x00]);
-  text(`VAT: ${company.vatNumber || '-'}`);
-  text(`CR: ${company.crNumber || '-'}`);
+  if (company.phone) text(`Tel: ${company.phone}`);
+  if (company.vatNumber) text(`VAT: ${company.vatNumber}`);
+  if (company.crNumber) text(`CR : ${company.crNumber}`);
   text('--------------------------------');
 
   // Align Left
@@ -29,6 +30,7 @@ export function buildEscPosReceiptBytes({ company, invoice, printerSettings, tlv
   text(`Invoice: ${invoice.number}`);
   text(`Date   : ${new Date(invoice.date).toLocaleString('en-GB')}`);
   text(`Client : ${invoice.customerName || 'Walk-in'}`);
+  if (invoice.customerPhone) text(`Phone  : ${invoice.customerPhone}`);
   text('--------------------------------');
 
   (invoice.items || []).forEach((item) => {

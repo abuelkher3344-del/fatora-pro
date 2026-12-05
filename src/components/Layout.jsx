@@ -51,6 +51,7 @@ export default function Layout({ children }) {
     toggleTheme,
     activeTab,
     navigateTo,
+    company,
     branches,
     activeBranchId,
     setActiveBranchId,
@@ -78,13 +79,17 @@ export default function Layout({ children }) {
       <aside className="hidden lg:flex lg:flex-col lg:w-64 xl:w-72 shrink-0 border-e border-slate-200/85 dark:border-slate-800/90 bg-white dark:bg-slate-900 sticky top-0 h-screen no-print">
         <div className="p-4 flex items-center gap-3 border-b border-slate-100 dark:border-slate-800">
           <img
-            src="./icons/icon-96x96.png"
-            alt={t.appName}
-            className="w-11 h-11 rounded-2xl shadow-md ring-2 ring-teal-500/20"
+            src={company?.logoDataUrl || './icons/icon-96x96.png'}
+            alt={company?.nameAr || t.appName}
+            className="w-11 h-11 rounded-2xl object-contain bg-white shadow-md ring-2 ring-teal-500/20 p-0.5"
           />
           <div className="min-w-0">
-            <h1 className="font-black text-base text-slate-900 dark:text-white truncate">{t.appName}</h1>
-            <p className="text-[11px] font-bold text-teal-600 dark:text-teal-400 truncate">{t.appSub}</p>
+            <h1 className="font-black text-base text-slate-900 dark:text-white truncate">
+              {lang === 'ar' ? company?.nameAr?.trim() || t.appName : company?.nameEn?.trim() || company?.nameAr?.trim() || t.appName}
+            </h1>
+            <p className="text-[11px] font-bold text-teal-600 dark:text-teal-400 truncate">
+              {company?.nameAr?.trim() ? t.appName : t.appSub}
+            </p>
           </div>
         </div>
 
@@ -161,11 +166,17 @@ export default function Layout({ children }) {
           <div className="fixed inset-0 bg-slate-950/60" onClick={() => setDrawerOpen(false)} />
           <div className="relative z-10 w-72 max-w-[84vw] bg-white dark:bg-slate-900 h-full shadow-2xl flex flex-col p-4 animate-pop-in">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-              <div className="flex items-center gap-2.5">
-                <img src="./icons/icon-96x96.png" alt={t.appName} className="w-9 h-9 rounded-xl" />
-                <div>
-                  <p className="font-black text-sm">{t.appName}</p>
-                  <p className="text-[10px] font-bold text-teal-600">{t.appSub}</p>
+              <div className="flex items-center gap-2.5 min-w-0">
+                <img
+                  src={company?.logoDataUrl || './icons/icon-96x96.png'}
+                  alt={company?.nameAr || t.appName}
+                  className="w-9 h-9 rounded-xl object-contain bg-white p-0.5 shrink-0"
+                />
+                <div className="min-w-0">
+                  <p className="font-black text-sm truncate">
+                    {lang === 'ar' ? company?.nameAr?.trim() || t.appName : company?.nameEn?.trim() || t.appName}
+                  </p>
+                  <p className="text-[10px] font-bold text-teal-600 truncate">{t.appSub}</p>
                 </div>
               </div>
               <button onClick={() => setDrawerOpen(false)} className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800">

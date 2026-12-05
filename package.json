@@ -1,7 +1,7 @@
 {
   "name": "fatora-pro",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "فاتورة برو (Fatora Pro) - Enterprise & SME Cloud Invoicing, POS, ZATCA QR, Multi-Branch ERP & Gemini AI PWA/TWA",
   "type": "module",
   "scripts": {

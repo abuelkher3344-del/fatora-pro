@@ -311,8 +311,8 @@ export default function AiCfoHub() {
               onChange={(e) => setPromptText(e.target.value)}
               placeholder={
                 isAr
-                  ? 'مثال: اصدر فاتورة ضريبية لشركة النخبة لعدد 2 طابعة حرارية و 3 كرتون ورق حراري مع خصم 50 ريال والدفع تحويل بنكي'
-                  : 'Example: Create a tax invoice for Al-Nukhbah for 2 thermal printers and 3 paper boxes with 50 SAR discount paid by bank transfer'
+                  ? 'مثال: اصدر فاتورة ضريبية باسم عميلك لعدد 2 صنف أو خدمة مع خصم 50 ريال والدفع تحويل بنكي'
+                  : 'Example: Create a tax invoice for your customer for 2 items or services with 50 SAR discount paid by bank transfer'
               }
               className="w-full p-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
             />
@@ -325,11 +325,11 @@ export default function AiCfoHub() {
               <div className="flex flex-wrap gap-2">
                 {[
                   isAr
-                    ? 'فاتورة ضريبية لمؤسسة الريادة: 2 طابعة حرارية + 2 قارئ باركود، خصم 100 ريال، تحويل بنكي'
-                    : 'Tax invoice for Al-Riyadah: 2 thermal printers + 2 barcode scanners, discount 100, transfer',
+                    ? 'فاتورة ضريبية لعميل نقدي: 2 خدمة / منتج، خصم 50 ريال، تحويل بنكي'
+                    : 'Tax invoice for Walk-in Customer: 2 items/services, discount 50, bank transfer',
                   isAr
-                    ? 'عرض سعر لشركة النخبة: 4 درج نقود و 3 راوتر شبكة، الدفع آجل'
-                    : 'Quotation for Al-Nukhbah: 4 cash drawers and 3 routers, credit payment',
+                    ? 'عرض سعر جديد: 3 وحدات من الصنف الأول، الدفع آجل'
+                    : 'New quotation: 3 units of first catalog item, credit payment',
                 ].map((sample, idx) => (
                   <button
                     key={idx}

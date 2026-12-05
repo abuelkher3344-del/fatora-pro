@@ -14,6 +14,9 @@ import {
   X,
   Camera,
   Keyboard,
+  Phone,
+  User,
+  PackagePlus,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { formatMoney } from '../utils/exportUtils';
@@ -26,6 +29,8 @@ export default function POSTerminal() {
     company,
     activeBranchId,
     createInvoice,
+    saveParty,
+    navigateTo,
     openInPrintStudio,
     showToast,
   } = useApp();
@@ -34,6 +39,10 @@ export default function POSTerminal() {
   const [category, setCategory] = useState('ALL');
   const [cart, setCart] = useState([]);
   const [selectedCustomerId, setSelectedCustomerId] = useState('c-walkin');
+  const [customerName, setCustomerName] = useState('');
+  const [customerPhone, setCustomerPhone] = useState('');
+  const [quickItemName, setQuickItemName] = useState('');
+  const [quickItemPrice, setQuickItemPrice] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('cash');
   const [invoiceDiscount, setInvoiceDiscount] = useState(0);
   const [scannerOpen, setScannerOpen] = useState(false);
@@ -112,20 +121,61 @@ export default function POSTerminal() {
   const vatAmount = Number(((netBeforeVat * vatRate) / 100).toFixed(2));
   const grandTotal = Number((netBeforeVat + vatAmount).toFixed(2));
 
+  const handleSelectCustomer = (custId) => {
+    setSelectedCustomerId(custId);
+    const match = customers.find((c) => c.id === custId);
+    if (match && match.id !== 'c-walkin') {
+      setCustomerName(match.name || '');
+      setCustomerPhone(match.phone || '');
+    } else {
+      setCustomerName('');
+      setCustomerPhone('');
+    }
+  };
+
+  const handleAddQuickItem = (e) => {
+    e.preventDefault();
+    const name = quickItemName.trim();
+    const price = Number(quickItemPrice || 0);
+    if (!name || price <= 0) return;
+    addToCart({
+      id: `quick-${Date.now()}`,
+      nameAr: name,
+      nameEn: name,
+      price,
+    });
+    setQuickItemName('');
+    setQuickItemPrice('');
+  };
+
   const handleCheckout = useCallback(
     async (goPrint = true) => {
       if (cart.length === 0) {
         showToast(lang === 'ar' ? 'السلة فارغة — أضف منتجات أولاً' : 'Cart is empty', 'error');
         return;
       }
-      const customer = customers.find((c) => c.id === selectedCustomerId) || customers[0];
+      const selectedCust = customers.find((c) => c.id === selectedCustomerId);
+      const finalName = customerName.trim() || selectedCust?.name || (lang === 'ar' ? 'عميل نقدي' : 'Walk-in');
+      const finalPhone = customerPhone.trim() || selectedCust?.phone || '';
+
+      // Auto-register customer in CRM if cashier entered a new name & phone on the fly
+      let finalCustId = selectedCust?.id || 'c-walkin';
+      if (customerName.trim() && finalCustId === 'c-walkin') {
+        const existingByPhone = finalPhone ? customers.find((c) => c.phone === finalPhone) : null;
+        if (existingByPhone) {
+          finalCustId = existingByPhone.id;
+        } else if (finalPhone) {
+          await saveParty('customer', { name: finalName, phone: finalPhone, email: '', vatNumber: '', balance: 0 });
+        }
+      }
+
       const inv = await createInvoice({
-        type: customer?.vatNumber ? 'tax_invoice' : 'simplified_invoice',
+        type: selectedCust?.vatNumber ? 'tax_invoice' : 'simplified_invoice',
         branchId: activeBranchId,
-        customerId: customer?.id || 'c-walkin',
-        customerName: customer?.name || (lang === 'ar' ? 'عميل نقدي' : 'Walk-in'),
-        customerPhone: customer?.phone || '',
-        customerVat: customer?.vatNumber || '',
+        customerId: finalCustId,
+        customerName: finalName,
+        customerPhone: finalPhone,
+        customerVat: selectedCust?.vatNumber || '',
         paymentMethod,
         currency: company.defaultCurrency || 'SAR',
         vatRate,
@@ -135,10 +185,13 @@ export default function POSTerminal() {
       });
       setCart([]);
       setInvoiceDiscount(0);
+      setCustomerName('');
+      setCustomerPhone('');
+      setSelectedCustomerId('c-walkin');
       showToast(`${lang === 'ar' ? 'تم إصدار الإيصال الضريبي:' : 'Issued POS Receipt:'} ${inv.number}`);
       if (goPrint) openInPrintStudio(inv.id);
     },
-    [cart, customers, selectedCustomerId, createInvoice, activeBranchId, paymentMethod, company.defaultCurrency, vatRate, invoiceDiscount, lang, showToast, openInPrintStudio]
+    [cart, customers, selectedCustomerId, customerName, customerPhone, saveParty, createInvoice, activeBranchId, paymentMethod, company.defaultCurrency, vatRate, invoiceDiscount, lang, showToast, openInPrintStudio]
   );
 
   // Desktop Keyboard Shortcuts (F2 Search/Barcode, F4 Checkout, F8 Clear)
@@ -295,46 +348,95 @@ export default function POSTerminal() {
             ))}
           </div>
 
+          {/* Quick Custom Item Entry (works instantly even with an empty catalog) */}
+          <form onSubmit={handleAddQuickItem} className="enterprise-card rounded-2xl p-3 flex flex-wrap sm:flex-nowrap items-center gap-2">
+            <input
+              type="text"
+              value={quickItemName}
+              onChange={(e) => setQuickItemName(e.target.value)}
+              placeholder={lang === 'ar' ? 'إضافة بند/خدمة سريعة مباشرة للسلة...' : 'Quick add custom item/service to cart...'}
+              className="flex-1 min-w-[160px] px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold"
+            />
+            <input
+              type="number"
+              min="0.01"
+              step="0.01"
+              value={quickItemPrice}
+              onChange={(e) => setQuickItemPrice(e.target.value)}
+              placeholder={lang === 'ar' ? 'السعر' : 'Price'}
+              className="w-24 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-center"
+            />
+            <button
+              type="submit"
+              className="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-extrabold flex items-center gap-1 shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>{lang === 'ar' ? 'أضف' : 'Add'}</span>
+            </button>
+          </form>
+
           {/* Product Grid */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-            {filteredProducts.map((prod) => {
-              const stock = prod.stockByBranch?.[activeBranchId] ?? 0;
-              return (
-                <button
-                  key={prod.id}
-                  type="button"
-                  onClick={() => addToCart(prod)}
-                  className="enterprise-card rounded-2xl p-3.5 text-start hover:border-teal-500 hover:shadow-md active:scale-[0.98] transition flex flex-col justify-between gap-2.5"
-                >
-                  <div>
-                    <div className="flex items-center justify-between gap-1 mb-1">
-                      <span className="text-[10px] font-mono font-bold text-slate-400">{prod.sku}</span>
-                      <span
-                        className={`text-[10px] font-extrabold px-2 py-0.5 rounded-md ${
-                          stock < 10
-                            ? 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300'
-                            : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
-                        }`}
-                      >
-                        {stock > 500 ? '∞' : stock}
+          {filteredProducts.length === 0 ? (
+            <div className="enterprise-card rounded-3xl p-8 text-center space-y-3">
+              <PackagePlus className="w-10 h-10 text-teal-600 mx-auto opacity-75" />
+              <h3 className="font-black text-sm text-slate-800 dark:text-white">
+                {lang === 'ar' ? 'كتالوج المنتجات فارغ حالياً' : 'Your Product Catalog is Empty'}
+              </h3>
+              <p className="text-xs text-slate-500 max-w-md mx-auto">
+                {lang === 'ar'
+                  ? 'يمكنك إضافة منتجاتك في شاشة المخزون لتظهر هنا بأسعارها وباركودها، أو استخدم شريط "إضافة بند سريع" بالأعلى للبيع فوراً.'
+                  : 'Add products in Inventory to sell by click/barcode, or use the Quick Add bar above right away.'}
+              </p>
+              <button
+                type="button"
+                onClick={() => navigateTo('inventory')}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-extrabold"
+              >
+                <Plus className="w-4 h-4" />
+                {lang === 'ar' ? 'إضافة أول منتج في المخزون' : 'Add First Product'}
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+              {filteredProducts.map((prod) => {
+                const stock = prod.stockByBranch?.[activeBranchId] ?? 0;
+                return (
+                  <button
+                    key={prod.id}
+                    type="button"
+                    onClick={() => addToCart(prod)}
+                    className="enterprise-card rounded-2xl p-3.5 text-start hover:border-teal-500 hover:shadow-md active:scale-[0.98] transition flex flex-col justify-between gap-2.5"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-1 mb-1">
+                        <span className="text-[10px] font-mono font-bold text-slate-400">{prod.sku}</span>
+                        <span
+                          className={`text-[10px] font-extrabold px-2 py-0.5 rounded-md ${
+                            stock < 10
+                              ? 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300'
+                              : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                          }`}
+                        >
+                          {stock > 500 ? '∞' : stock}
+                        </span>
+                      </div>
+                      <h3 className="font-extrabold text-xs sm:text-sm text-slate-900 dark:text-white line-clamp-2 leading-snug">
+                        {lang === 'ar' ? prod.nameAr : prod.nameEn}
+                      </h3>
+                    </div>
+                    <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800">
+                      <span className="font-black text-sm text-teal-700 dark:text-teal-400 tabular-nums">
+                        {formatMoney(prod.price, company.defaultCurrency, lang)}
+                      </span>
+                      <span className="w-7 h-7 rounded-xl bg-teal-600 text-white flex items-center justify-center">
+                        <Plus className="w-4 h-4" />
                       </span>
                     </div>
-                    <h3 className="font-extrabold text-xs sm:text-sm text-slate-900 dark:text-white line-clamp-2 leading-snug">
-                      {lang === 'ar' ? prod.nameAr : prod.nameEn}
-                    </h3>
-                  </div>
-                  <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800">
-                    <span className="font-black text-sm text-teal-700 dark:text-teal-400 tabular-nums">
-                      {formatMoney(prod.price, company.defaultCurrency, lang)}
-                    </span>
-                    <span className="w-7 h-7 rounded-xl bg-teal-600 text-white flex items-center justify-center">
-                      <Plus className="w-4 h-4" />
-                    </span>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* Right/End: Live Cashier Cart */}
@@ -354,18 +456,42 @@ export default function POSTerminal() {
             )}
           </div>
 
-          {/* Customer Selector */}
-          <select
-            value={selectedCustomerId}
-            onChange={(e) => setSelectedCustomerId(e.target.value)}
-            className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-extrabold"
-          >
-            {customers.map((c) => (
-              <option key={c.id} value={c.id}>
-                👤 {c.name}
-              </option>
-            ))}
-          </select>
+          {/* Customer Selector + Direct Customer Name & Phone Inputs */}
+          <div className="space-y-2 p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700/70">
+            <select
+              value={selectedCustomerId}
+              onChange={(e) => handleSelectCustomer(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-extrabold"
+            >
+              {customers.map((c) => (
+                <option key={c.id} value={c.id}>
+                  👤 {c.name} {c.phone ? `(${c.phone})` : ''}
+                </option>
+              ))}
+            </select>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div className="relative">
+                <User className="w-3.5 h-3.5 text-slate-400 absolute start-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={customerName}
+                  onChange={(e) => setCustomerName(e.target.value)}
+                  placeholder={lang === 'ar' ? 'اسم العميل (اختياري)' : 'Customer Name'}
+                  className="w-full ps-8 pe-2.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold"
+                />
+              </div>
+              <div dir="ltr" className="relative">
+                <Phone className="w-3.5 h-3.5 text-teal-600 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="tel"
+                  value={customerPhone}
+                  onChange={(e) => setCustomerPhone(e.target.value)}
+                  placeholder={lang === 'ar' ? '05xxxxxxxx / +966...' : 'Customer Phone'}
+                  className="w-full pl-8 pr-2.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-mono font-bold"
+                />
+              </div>
+            </div>
+          </div>
 
           {/* Cart Items */}
           <div className="space-y-2 max-h-[260px] overflow-y-auto pe-1">

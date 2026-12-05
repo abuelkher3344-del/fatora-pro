@@ -8,6 +8,8 @@ import {
   CheckCircle2,
   Trash2,
   X,
+  Phone,
+  User,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { DOC_TYPES, INVOICE_STATUS, PAYMENT_METHODS } from '../i18n/translations';
@@ -21,6 +23,7 @@ export default function InvoicesHub() {
     products,
     company,
     createInvoice,
+    saveParty,
     convertQuotationToInvoice,
     markInvoicePaid,
     openInPrintStudio,
@@ -32,7 +35,10 @@ export default function InvoicesHub() {
 
   const [form, setForm] = useState({
     type: 'tax_invoice',
-    customerId: customers[1]?.id || 'c-walkin',
+    customerId: 'c-walkin',
+    customerName: '',
+    customerPhone: '',
+    customerVat: '',
     currency: company.defaultCurrency || 'SAR',
     vatRate: company.defaultVatRate ?? 15,
     paymentMethod: 'transfer',
@@ -40,15 +46,63 @@ export default function InvoicesHub() {
     notes: '',
     items: [
       {
-        productId: products[0]?.id || '',
-        nameAr: products[0]?.nameAr || 'خدمة / منتج',
-        nameEn: products[0]?.nameEn || 'Item',
+        productId: '',
+        nameAr: '',
+        nameEn: '',
         qty: 1,
-        price: products[0]?.price || 100,
+        price: 0,
         discount: 0,
       },
     ],
   });
+
+  const openNewDocModal = () => {
+    const firstProd = products[0];
+    setForm({
+      type: 'tax_invoice',
+      customerId: 'c-walkin',
+      customerName: '',
+      customerPhone: '',
+      customerVat: '',
+      currency: company.defaultCurrency || 'SAR',
+      vatRate: company.defaultVatRate ?? 15,
+      paymentMethod: 'transfer',
+      discountTotal: 0,
+      notes: '',
+      items: [
+        {
+          productId: firstProd?.id || '',
+          nameAr: firstProd?.nameAr || '',
+          nameEn: firstProd?.nameEn || '',
+          qty: 1,
+          price: firstProd?.price || 0,
+          discount: 0,
+        },
+      ],
+    });
+    setModalOpen(true);
+  };
+
+  const handleSelectCustomer = (custId) => {
+    const match = customers.find((c) => c.id === custId);
+    if (match && match.id !== 'c-walkin') {
+      setForm((prev) => ({
+        ...prev,
+        customerId: match.id,
+        customerName: match.name || '',
+        customerPhone: match.phone || '',
+        customerVat: match.vatNumber || '',
+      }));
+    } else {
+      setForm((prev) => ({
+        ...prev,
+        customerId: 'c-walkin',
+        customerName: '',
+        customerPhone: '',
+        customerVat: '',
+      }));
+    }
+  };
 
   const filtered = useMemo(
     () => (filterType === 'ALL' ? invoices : invoices.filter((i) => i.type === filterType)),
@@ -84,14 +138,31 @@ export default function InvoicesHub() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!form.items.length) return;
-    const cust = customers.find((c) => c.id === form.customerId) || customers[0];
+    const validItems = form.items.filter((it) => (it.nameAr || it.nameEn || '').trim() && Number(it.qty) > 0);
+    if (!validItems.length) {
+      showToast(lang === 'ar' ? 'أضف بنداً واحداً على الأقل مع الاسم والسعر' : 'Add at least one item', 'error');
+      return;
+    }
+    const selectedCust = customers.find((c) => c.id === form.customerId);
+    const finalName = form.customerName.trim() || selectedCust?.name || (lang === 'ar' ? 'عميل نقدي' : 'Walk-in');
+    const finalPhone = form.customerPhone.trim() || selectedCust?.phone || '';
+    const finalVat = form.customerVat.trim() || selectedCust?.vatNumber || '';
+
+    // Auto-save new customer into CRM if name & phone entered manually
+    let finalCustId = selectedCust?.id || 'c-walkin';
+    if (form.customerName.trim() && finalCustId === 'c-walkin' && finalPhone) {
+      const exists = customers.find((c) => c.phone === finalPhone);
+      if (exists) finalCustId = exists.id;
+      else await saveParty('customer', { name: finalName, phone: finalPhone, email: '', vatNumber: finalVat, balance: 0 });
+    }
+
     const created = await createInvoice({
       ...form,
-      customerId: cust?.id || 'c-walkin',
-      customerName: cust?.name || (lang === 'ar' ? 'عميل نقدي' : 'Walk-in'),
-      customerPhone: cust?.phone || '',
-      customerVat: cust?.vatNumber || '',
+      items: validItems.map((it) => ({ ...it, nameEn: it.nameEn || it.nameAr })),
+      customerId: finalCustId,
+      customerName: finalName,
+      customerPhone: finalPhone,
+      customerVat: finalVat,
     });
     setModalOpen(false);
     showToast(`${lang === 'ar' ? 'تم إصدار المستند:' : 'Document issued:'} ${created.number}`);
@@ -116,7 +187,7 @@ export default function InvoicesHub() {
           </p>
         </div>
         <button
-          onClick={() => setModalOpen(true)}
+          onClick={openNewDocModal}
           className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-gradient-to-r from-teal-600 to-emerald-600 text-white font-extrabold text-xs sm:text-sm shadow-md self-start"
         >
           <Plus className="w-4 h-4" />
@@ -151,6 +222,28 @@ export default function InvoicesHub() {
         ))}
       </div>
 
+      {/* Empty State when 0 invoices */}
+      {filtered.length === 0 && (
+        <div className="enterprise-card rounded-3xl p-10 text-center space-y-3">
+          <FileText className="w-10 h-10 text-teal-600 mx-auto opacity-75" />
+          <h3 className="font-black text-base text-slate-800 dark:text-white">
+            {lang === 'ar' ? 'لا توجد فواتير أو مستندات حالياً' : 'No Invoices or Documents Yet'}
+          </h3>
+          <p className="text-xs text-slate-500">
+            {lang === 'ar'
+              ? 'ابدأ بإصدار أول فاتورة ضريبية أو عرض سعر برقم هاتف العميل ورمز ZATCA QR.'
+              : 'Issue your first ZATCA Tax Invoice or Quotation with customer phone & WhatsApp sharing.'}
+          </p>
+          <button
+            onClick={openNewDocModal}
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-teal-600 hover:bg-teal-700 text-white font-extrabold text-xs"
+          >
+            <Plus className="w-4 h-4" />
+            <span>{lang === 'ar' ? 'إصدار أول مستند الآن' : 'Create First Document'}</span>
+          </button>
+        </div>
+      )}
+
       {/* Documents List */}
       {/* Mobile-First Invoice Cards (< md) */}
       <div className="md:hidden space-y-3">
@@ -164,7 +257,13 @@ export default function InvoicesHub() {
                   <div dir="ltr" className="font-mono font-black text-sm text-slate-900 dark:text-white text-start">
                     {inv.number}
                   </div>
-                  <div className="text-xs font-bold text-slate-600 dark:text-slate-300 mt-0.5">{inv.customerName}</div>
+                  <div className="text-xs font-bold text-slate-700 dark:text-slate-200 mt-0.5">{inv.customerName}</div>
+                  {inv.customerPhone && (
+                    <div dir="ltr" className="text-[11px] font-mono text-slate-500 flex items-center gap-1 mt-0.5">
+                      <Phone className="w-3 h-3 text-teal-600" />
+                      {inv.customerPhone}
+                    </div>
+                  )}
                 </div>
                 <div className="flex flex-wrap justify-end gap-1.5">
                   <span className={`inline-block whitespace-nowrap px-2.5 py-1 rounded-lg text-[11px] font-extrabold ${dm.color}`}>
@@ -253,7 +352,15 @@ export default function InvoicesHub() {
                   <td className="py-3 px-2 whitespace-nowrap">
                     <span className={`inline-block whitespace-nowrap px-2.5 py-1 rounded-lg text-[11px] font-extrabold ${dm.color}`}>{dm[lang]}</span>
                   </td>
-                  <td className="py-3 px-2 font-bold">{inv.customerName}</td>
+                  <td className="py-3 px-2">
+                    <div className="font-bold">{inv.customerName}</div>
+                    {inv.customerPhone && (
+                      <div dir="ltr" className="text-[11px] font-mono text-slate-500 flex items-center gap-1">
+                        <Phone className="w-3 h-3 text-teal-600" />
+                        {inv.customerPhone}
+                      </div>
+                    )}
+                  </td>
                   <td className="py-3 px-2 text-slate-500 text-xs whitespace-nowrap">{new Date(inv.date).toLocaleDateString(lang === 'ar' ? 'ar-SA' : 'en-GB')}</td>
                   <td className="py-3 px-2 text-end tabular-nums text-slate-600 dark:text-slate-300 whitespace-nowrap">
                     {formatMoney(inv.vatAmount, inv.currency, lang)}
@@ -338,14 +445,16 @@ export default function InvoicesHub() {
                 </select>
               </div>
               <div>
-                <label className="text-[11px] font-bold text-slate-500">{lang === 'ar' ? 'العميل' : 'Customer'}</label>
+                <label className="text-[11px] font-bold text-slate-500">{lang === 'ar' ? 'اختيار عميل مسجل' : 'Saved Customer'}</label>
                 <select
                   value={form.customerId}
-                  onChange={(e) => setForm({ ...form, customerId: e.target.value })}
+                  onChange={(e) => handleSelectCustomer(e.target.value)}
                   className="w-full mt-1 px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-extrabold"
                 >
                   {customers.map((c) => (
-                    <option key={c.id} value={c.id}>{c.name}</option>
+                    <option key={c.id} value={c.id}>
+                      {c.name} {c.phone ? `(${c.phone})` : ''}
+                    </option>
                   ))}
                 </select>
               </div>
@@ -375,6 +484,50 @@ export default function InvoicesHub() {
               </div>
             </div>
 
+            {/* Direct Customer Name, Customer Phone & VAT Row */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-2xl bg-teal-50/60 dark:bg-teal-950/25 border border-teal-200/70 dark:border-teal-900">
+              <div>
+                <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 flex items-center gap-1">
+                  <User className="w-3.5 h-3.5 text-teal-600" />
+                  {lang === 'ar' ? 'اسم العميل' : 'Customer Name'}
+                </label>
+                <input
+                  type="text"
+                  value={form.customerName}
+                  onChange={(e) => setForm({ ...form, customerName: e.target.value })}
+                  placeholder={lang === 'ar' ? 'أدخل اسم العميل أو المؤسسة...' : 'Enter customer name...'}
+                  className="w-full mt-1 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 flex items-center gap-1">
+                  <Phone className="w-3.5 h-3.5 text-teal-600" />
+                  {lang === 'ar' ? 'رقم هاتف العميل (للإظهار وواتساب)' : 'Customer Phone (Print & WhatsApp)'}
+                </label>
+                <input
+                  type="tel"
+                  dir="ltr"
+                  value={form.customerPhone}
+                  onChange={(e) => setForm({ ...form, customerPhone: e.target.value })}
+                  placeholder="+966 5X XXX XXXX"
+                  className="w-full mt-1 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-mono font-bold"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                  {lang === 'ar' ? 'الرقم الضريبي للعميل (اختياري)' : 'Customer VAT (Optional)'}
+                </label>
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={form.customerVat}
+                  onChange={(e) => setForm({ ...form, customerVat: e.target.value })}
+                  placeholder="310..."
+                  className="w-full mt-1 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-mono"
+                />
+              </div>
+            </div>
+
             {/* Line Items */}
             <div className="space-y-2.5">
               <div className="flex items-center justify-between">
@@ -385,18 +538,32 @@ export default function InvoicesHub() {
               </div>
               {form.items.map((it, idx) => (
                 <div key={idx} className="grid grid-cols-12 gap-2 items-center bg-slate-50 dark:bg-slate-800/70 p-2.5 rounded-2xl">
-                  <select
-                    value={it.productId}
-                    onChange={(e) => {
-                      const p = products.find((pr) => pr.id === e.target.value);
-                      if (p) updateLine(idx, { productId: p.id, nameAr: p.nameAr, nameEn: p.nameEn, price: p.price });
-                    }}
-                    className="col-span-12 sm:col-span-5 px-2.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold"
-                  >
-                    {products.map((p) => (
-                      <option key={p.id} value={p.id}>{lang === 'ar' ? p.nameAr : p.nameEn}</option>
-                    ))}
-                  </select>
+                  <div className="col-span-12 sm:col-span-5 space-y-1.5">
+                    {products.length > 0 && (
+                      <select
+                        value={it.productId}
+                        onChange={(e) => {
+                          const p = products.find((pr) => pr.id === e.target.value);
+                          if (p) updateLine(idx, { productId: p.id, nameAr: p.nameAr, nameEn: p.nameEn, price: p.price });
+                          else updateLine(idx, { productId: '' });
+                        }}
+                        className="w-full px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[11px] font-bold"
+                      >
+                        <option value="">{lang === 'ar' ? '— أو اختر من منتجات المخزون —' : '— Or pick from catalog —'}</option>
+                        {products.map((p) => (
+                          <option key={p.id} value={p.id}>{lang === 'ar' ? p.nameAr : p.nameEn}</option>
+                        ))}
+                      </select>
+                    )}
+                    <input
+                      type="text"
+                      required
+                      value={it.nameAr}
+                      onChange={(e) => updateLine(idx, { nameAr: e.target.value, nameEn: e.target.value })}
+                      placeholder={lang === 'ar' ? 'اسم الصنف أو الخدمة *' : 'Item or Service Name *'}
+                      className="w-full px-2.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold"
+                    />
+                  </div>
                   <input
                     type="number"
                     min={1}

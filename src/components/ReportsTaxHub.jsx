@@ -125,13 +125,14 @@ export default function ReportsTaxHub() {
     exportToExcelCSV(
       `FatoraPro-Invoices-Ledger-${new Date().toISOString().slice(0, 10)}.csv`,
       isAr
-        ? ['رقم الفاتورة', 'النوع', 'التاريخ', 'العميل', 'قبل الضريبة', 'الضريبة', 'الإجمالي', 'الحالة']
-        : ['Number', 'Type', 'Date', 'Customer', 'Subtotal', 'VAT', 'Total', 'Status'],
+        ? ['رقم الفاتورة', 'النوع', 'التاريخ', 'العميل', 'رقم هاتف العميل', 'قبل الضريبة', 'الضريبة', 'الإجمالي', 'الحالة']
+        : ['Number', 'Type', 'Date', 'Customer', 'Customer Phone', 'Subtotal', 'VAT', 'Total', 'Status'],
       invoices.map((i) => [
         i.number,
         i.type,
         new Date(i.date).toLocaleDateString('en-CA'),
         i.customerName,
+        i.customerPhone || '',
         Number(i.subtotal || 0).toFixed(2),
         Number(i.vatAmount || 0).toFixed(2),
         Number(i.total || 0).toFixed(2),
@@ -212,7 +213,9 @@ export default function ReportsTaxHub() {
                   {isAr ? 'تقرير الإقرار الضريبي (ضريبة القيمة المضافة)' : 'VAT Tax Return Summary'}
                 </h3>
                 <p className="text-[11px] text-slate-500">
-                  {isAr ? `الرقم الضريبي للمنشأة: ${company.vatNumber}` : `Company VAT #: ${company.vatNumber}`}
+                  {isAr
+                    ? `الرقم الضريبي للمنشأة: ${company.vatNumber || 'غير مُعدّ بعد'}`
+                    : `Company VAT #: ${company.vatNumber || 'Not configured yet'}`}
                 </p>
               </div>
             </div>
