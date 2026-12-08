@@ -28,7 +28,7 @@ const ALL_MODULES = [
 ];
 
 export default function TeamAuditHub() {
-  const { lang, users, branches, auditLogs, activeUserId, setActiveUserId, saveUser, showToast } = useApp();
+  const { lang, users, branches, auditLogs, activeUserId, saveUser, changeUserPassword, lockScreen, showToast } = useApp();
   const isAr = lang === 'ar';
 
   const [name, setName] = useState('');
@@ -36,19 +36,35 @@ export default function TeamAuditHub() {
   const [branchId, setBranchId] = useState(branches[0]?.id || 'br-main');
   const [pin, setPin] = useState('');
   const [logSearch, setLogSearch] = useState('');
+  const [passEditUserId, setPassEditUserId] = useState(null);
+  const [passEditValue, setPassEditValue] = useState('');
 
   const handleAddStaff = async (e) => {
     e.preventDefault();
     if (!name.trim()) return;
+    if (pin.trim().length < 3) {
+      showToast(isAr ? 'أدخل كلمة مرور للموظف (3 أحرف أو أرقام على الأقل)' : 'Enter staff password (3+ chars)', 'error');
+      return;
+    }
     await saveUser({
       name: name.trim(),
       role,
       branchId: branchId || branches[0]?.id || 'br-main',
-      pin: pin.trim() || '1234',
+      newPassword: pin.trim(),
       active: true,
     });
     setName('');
     setPin('');
+  };
+
+  const handleSaveEditedPassword = async (userId) => {
+    if (passEditValue.trim().length < 3) {
+      showToast(isAr ? 'كلمة المرور يجب أن تكون 3 أحرف على الأقل' : 'Password must be 3+ chars', 'error');
+      return;
+    }
+    await changeUserPassword(userId, passEditValue.trim());
+    setPassEditUserId(null);
+    setPassEditValue('');
   };
 
   const filteredLogs = auditLogs.filter((log) => {
@@ -152,28 +168,69 @@ export default function TeamAuditHub() {
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    {!isCurrent && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {passEditUserId === u.id ? (
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="password"
+                          dir="ltr"
+                          value={passEditValue}
+                          onChange={(e) => setPassEditValue(e.target.value)}
+                          placeholder={isAr ? 'كلمة مرور جديدة' : 'New password'}
+                          className="w-28 px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono text-xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleSaveEditedPassword(u.id)}
+                          className="px-2.5 py-1 rounded-lg bg-teal-600 text-white text-xs font-bold"
+                        >
+                          {isAr ? 'حفظ' : 'Save'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPassEditUserId(null);
+                            setPassEditValue('');
+                          }}
+                          className="px-2 py-1 rounded-lg bg-slate-200 dark:bg-slate-700 text-xs font-bold"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    ) : (
                       <button
+                        type="button"
                         onClick={() => {
-                          setActiveUserId(u.id);
-                          showToast(isAr ? `تم تبديل الجلسة إلى: ${u.name}` : `Switched active user to ${u.name}`, 'info');
+                          setPassEditUserId(u.id);
+                          setPassEditValue('');
                         }}
-                        className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-700 text-white text-xs font-bold transition"
+                        className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-900 dark:bg-slate-700 text-white text-xs font-bold transition"
                       >
-                        {isAr ? 'تجربة الصلاحية' : 'Switch Role'}
+                        {isAr ? 'تغيير الباسورد' : 'Set Password'}
                       </button>
                     )}
-                    <button
-                      onClick={() => saveUser({ ...u, active: !u.active })}
-                      className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border transition ${
-                        u.active !== false
-                          ? 'border-emerald-200 text-emerald-700 bg-emerald-50 dark:bg-emerald-950/30 dark:border-emerald-800'
-                          : 'border-rose-200 text-rose-600 bg-rose-50 dark:bg-rose-950/30 dark:border-rose-800'
-                      }`}
-                    >
-                      {u.active !== false ? (isAr ? 'مفعّل' : 'Active') : isAr ? 'موقوف' : 'Disabled'}
-                    </button>
+                    {!isCurrent && (
+                      <button
+                        type="button"
+                        onClick={lockScreen}
+                        className="px-2.5 py-1.5 rounded-xl bg-teal-50 dark:bg-teal-950 text-teal-700 dark:text-teal-300 text-xs font-bold border border-teal-200 dark:border-teal-800"
+                      >
+                        {isAr ? 'تبديل بالدخول' : 'Switch Login'}
+                      </button>
+                    )}
+                    {u.id !== 'u-admin' && (
+                      <button
+                        type="button"
+                        onClick={() => saveUser({ ...u, active: !u.active })}
+                        className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border transition ${
+                          u.active !== false
+                            ? 'border-emerald-200 text-emerald-700 bg-emerald-50 dark:bg-emerald-950/30 dark:border-emerald-800'
+                            : 'border-rose-200 text-rose-600 bg-rose-50 dark:bg-rose-950/30 dark:border-rose-800'
+                        }`}
+                      >
+                        {u.active !== false ? (isAr ? 'مفعّل' : 'Active') : isAr ? 'موقوف' : 'Disabled'}
+                      </button>
+                    )}
                   </div>
                 </div>
               );
@@ -238,14 +295,14 @@ export default function TeamAuditHub() {
               </div>
               <div>
                 <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">
-                  {isAr ? 'رمز الدخول PIN' : 'Quick PIN'}
+                  {isAr ? 'كلمة المرور الخاصة بالموظف *' : 'Staff Password *'}
                 </label>
                 <input
-                  type="text"
-                  maxLength={6}
+                  type="password"
+                  required
                   value={pin}
                   onChange={(e) => setPin(e.target.value)}
-                  placeholder="4820"
+                  placeholder="••••••"
                   dir="ltr"
                   className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono"
                 />

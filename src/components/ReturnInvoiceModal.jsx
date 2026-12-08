@@ -15,6 +15,9 @@ import {
 import { useApp } from '../context/AppContext';
 import { PAYMENT_METHODS } from '../i18n/translations';
 import { formatMoney } from '../utils/exportUtils';
+import DecimalInput from './DecimalInput';
+import { parseDecimal } from '../utils/numberInput';
+import { calculateInvoiceTotals } from '../utils/invoiceMath';
 
 const RETURN_REASONS = [
   { ar: 'تغيير رأي العميل', en: 'Customer changed mind' },
@@ -108,7 +111,7 @@ export default function ReturnInvoiceModal() {
     setRows((prev) =>
       prev.map((r, i) => {
         if (i !== idx) return r;
-        const clamped = Math.max(0, Math.min(r.remainingQty, Number(nextQty) || 0));
+        const clamped = Math.max(0, Math.min(r.remainingQty, parseDecimal(nextQty, 0)));
         return { ...r, returnQty: clamped };
       })
     );
@@ -128,12 +131,20 @@ export default function ReturnInvoiceModal() {
   const totalMaxRemaining = rows.reduce((s, r) => s + r.remainingQty, 0);
   const isFullSelected = totalMaxRemaining > 0 && totalReturnUnits === totalMaxRemaining;
 
-  const returnSubtotal = selectedLines.reduce(
-    (s, r) => s + Math.max(0, r.returnQty * r.price - r.returnQty * r.unitDiscount),
-    0
-  );
-  const returnVat = Number(((returnSubtotal * vatRate) / 100).toFixed(2));
-  const returnGrandTotal = Number((returnSubtotal + returnVat).toFixed(2));
+  const returnCalc = calculateInvoiceTotals({
+    items: selectedLines.map((r) => ({
+      qty: r.returnQty,
+      price: r.price,
+      discount: Number((r.returnQty * r.unitDiscount).toFixed(2)),
+    })),
+    discountTotal: 0,
+    vatRate,
+    paymentMethod: refundMethod,
+    type: 'credit_note',
+  });
+  const returnSubtotal = returnCalc.subtotal;
+  const returnVat = returnCalc.vatAmount;
+  const returnGrandTotal = returnCalc.total;
 
   const handleConfirmReturn = async (e) => {
     e.preventDefault();
@@ -360,14 +371,14 @@ export default function ReturnInvoiceModal() {
                           >
                             <Minus className="w-3.5 h-3.5" />
                           </button>
-                          <input
-                            type="number"
+                          <DecimalInput
                             min={0}
                             max={r.remainingQty}
+                            decimals={3}
                             disabled={disabled}
                             value={r.returnQty}
-                            onChange={(e) => updateRowQty(idx, e.target.value)}
-                            className="w-14 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-center font-mono font-black text-sm"
+                            onChange={(val) => updateRowQty(idx, val)}
+                            className="w-16 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-center font-mono font-black text-sm"
                           />
                           <button
                             type="button"

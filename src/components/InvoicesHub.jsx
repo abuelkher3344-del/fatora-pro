@@ -24,15 +24,22 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { DOC_TYPES, INVOICE_STATUS, PAYMENT_METHODS } from '../i18n/translations';
-import { CURRENCIES, formatMoney, buildWhatsAppInvoiceUrl } from '../utils/exportUtils';
+import { CURRENCIES, formatMoney } from '../utils/exportUtils';
+import { INVOICE_DRAFT_LS_KEY } from '../db/database';
+import DecimalInput from './DecimalInput';
+import { calculateInvoiceTotals, getProductInvoiceUnitPrice } from '../utils/invoiceMath';
+import { parseDecimal } from '../utils/numberInput';
+import { sendInvoicePdfViaWhatsApp } from '../utils/invoicePdfExport';
 
 const createEmptyItem = () => ({
   productId: '',
   nameAr: '',
   nameEn: '',
-  qty: 1,
-  price: 0,
-  discount: 0,
+  qty: '1',
+  price: '',
+  priceIncludesTax: false,
+  priceInclusive: 0,
+  discount: '0',
 });
 
 const PAYMENT_OPTIONS = [
@@ -49,9 +56,11 @@ export default function InvoicesHub() {
     customers,
     products,
     company,
+    printerSettings,
     getNextDocumentNumber,
     getNextPartyCode,
     createInvoice,
+    deleteInvoice,
     saveParty,
     convertQuotationToInvoice,
     markInvoicePaid,
@@ -67,6 +76,12 @@ export default function InvoicesHub() {
   const [modalOpen, setModalOpen] = useState(false);
   const [customNumTouched, setCustomNumTouched] = useState(false);
   const [openDropdownIdx, setOpenDropdownIdx] = useState(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [restoredDraftBanner, setRestoredDraftBanner] = useState(false);
+  const [sendingWaId, setSendingWaId] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleteReason, setDeleteReason] = useState('');
+  const [deleting, setDeleting] = useState(false);
   const dropdownContainerRef = useRef(null);
 
   const [form, setForm] = useState({
@@ -81,13 +96,26 @@ export default function InvoicesHub() {
     customerAddress: '',
     customerPostalCode: '',
     currency: company.defaultCurrency || 'SAR',
-    vatRate: company.defaultVatRate ?? 15,
+    vatRate: String(company.defaultVatRate ?? 15),
     paymentMethod: 'cash',
     paidAmount: '',
-    discountTotal: 0,
+    discountTotal: '',
     notes: '',
     items: [createEmptyItem()],
   });
+
+  // Auto-Draft save while modal is open so no cashier work is ever lost
+  useEffect(() => {
+    if (!modalOpen) return;
+    try {
+      const hasContent =
+        form.customerName?.trim() ||
+        form.items?.some((it) => (it.nameAr || '').trim() || parseDecimal(it.price, 0) > 0);
+      if (hasContent) {
+        localStorage.setItem(INVOICE_DRAFT_LS_KEY, JSON.stringify({ ...form, savedAt: new Date().toISOString() }));
+      }
+    } catch {}
+  }, [modalOpen, form]);
 
   // Close product combobox dropdown on outside click
   useEffect(() => {
@@ -113,6 +141,24 @@ export default function InvoicesHub() {
 
   const openNewDocModal = () => {
     setCustomNumTouched(false);
+    setRestoredDraftBanner(false);
+    try {
+      const savedDraftRaw = localStorage.getItem(INVOICE_DRAFT_LS_KEY);
+      if (savedDraftRaw) {
+        const draft = JSON.parse(savedDraftRaw);
+        if (draft && Array.isArray(draft.items) && draft.items.length > 0) {
+          setForm({
+            ...draft,
+            number: getNextDocumentNumber(draft.type || 'tax_invoice'),
+          });
+          setRestoredDraftBanner(true);
+          setOpenDropdownIdx(null);
+          setModalOpen(true);
+          return;
+        }
+      }
+    } catch {}
+
     setForm({
       number: getNextDocumentNumber('tax_invoice'),
       type: 'tax_invoice',
@@ -125,15 +171,75 @@ export default function InvoicesHub() {
       customerAddress: '',
       customerPostalCode: '',
       currency: company.defaultCurrency || 'SAR',
-      vatRate: company.defaultVatRate ?? 15,
+      vatRate: String(company.defaultVatRate ?? 15),
       paymentMethod: 'cash',
       paidAmount: '',
-      discountTotal: 0,
+      discountTotal: '',
       notes: '',
       items: [createEmptyItem()],
     });
     setOpenDropdownIdx(null);
     setModalOpen(true);
+  };
+
+  const discardAutoDraft = () => {
+    try {
+      localStorage.removeItem(INVOICE_DRAFT_LS_KEY);
+    } catch {}
+    setRestoredDraftBanner(false);
+    setForm({
+      number: getNextDocumentNumber('tax_invoice'),
+      type: 'tax_invoice',
+      date: new Date().toISOString().slice(0, 10),
+      customerId: 'c-walkin',
+      customerCode: 'CUST-0000',
+      customerName: '',
+      customerPhone: '',
+      customerVat: '',
+      customerAddress: '',
+      customerPostalCode: '',
+      currency: company.defaultCurrency || 'SAR',
+      vatRate: String(company.defaultVatRate ?? 15),
+      paymentMethod: 'cash',
+      paidAmount: '',
+      discountTotal: '',
+      notes: '',
+      items: [createEmptyItem()],
+    });
+  };
+
+  const handleSendWhatsAppPdf = async (inv) => {
+    if (sendingWaId) return;
+    setSendingWaId(inv.id);
+    try {
+      const res = await sendInvoicePdfViaWhatsApp({
+        invoice: inv,
+        company,
+        printerSettings,
+        lang,
+      });
+      if (res.ok && res.mode === 'whatsapp_pdf') {
+        showToast(
+          isAr
+            ? `تم تحميل الفاتورة (${res.filename}) وفتح واتساب العميل (${res.phone || 'اختر العميل'}) — أرفق الملف مباشرة!`
+            : `PDF (${res.filename}) downloaded & WhatsApp opened (${res.phone || 'select contact'})!`
+        );
+      }
+    } finally {
+      setSendingWaId(null);
+    }
+  };
+
+  const handleConfirmDeleteInvoice = async () => {
+    if (!deleteTarget || deleting) return;
+    setDeleting(true);
+    try {
+      await deleteInvoice(deleteTarget.id, deleteReason.trim());
+      setDeleteTarget(null);
+      setDeleteReason('');
+    } finally {
+      setDeleting(false);
+    }
   };
 
   const handleDocTypeChange = (nextType) => {
@@ -212,23 +318,35 @@ export default function InvoicesHub() {
     );
   };
 
-  const rawSub = form.items.reduce(
-    (s, i) => s + Math.max(0, Number(i.qty || 0) * Number(i.price || 0) - Number(i.discount || 0)),
-    0
+  // Centralized Accounting Totals (zero rounding drift!)
+  const calc = useMemo(
+    () =>
+      calculateInvoiceTotals({
+        items: form.items,
+        discountTotal: parseDecimal(form.discountTotal, 0),
+        vatRate: parseDecimal(form.vatRate, 0),
+        paymentMethod: form.paymentMethod,
+        paidAmount: parseDecimal(form.paidAmount, 0),
+        type: form.type,
+      }),
+    [form.items, form.discountTotal, form.vatRate, form.paymentMethod, form.paidAmount, form.type]
   );
-  const netSub = Math.max(0, rawSub - Number(form.discountTotal || 0));
-  const vatAmt = Number(((netSub * Number(form.vatRate || 0)) / 100).toFixed(2));
-  const grandTotal = Number((netSub + vatAmt).toFixed(2));
-  const creditPaidNum = form.paymentMethod === 'credit' ? Math.max(0, Math.min(grandTotal, Number(form.paidAmount || 0))) : grandTotal;
-  const creditRemaining = Math.max(0, Number((grandTotal - creditPaidNum).toFixed(2)));
+  const netSub = calc.subtotal;
+  const vatAmt = calc.vatAmount;
+  const grandTotal = calc.total;
+  const creditPaidNum = calc.paidAmount;
+  const creditRemaining = calc.remaining;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    const validItems = form.items.filter((it) => (it.nameAr || it.nameEn || '').trim() && Number(it.qty) > 0);
+    if (isSubmitting) return;
+    const validItems = form.items.filter((it) => (it.nameAr || it.nameEn || '').trim() && parseDecimal(it.qty, 0) > 0);
     if (!validItems.length) {
       showToast(isAr ? 'أضف بنداً واحداً على الأقل مع الاسم والسعر' : 'Add at least one item', 'error');
       return;
     }
+    setIsSubmitting(true);
+    try {
 
     const selectedCust = customers.find((c) => c.id === form.customerId);
     const finalName = form.customerName.trim() || selectedCust?.name || (isAr ? 'عميل نقدي' : 'Walk-in');
@@ -276,10 +394,18 @@ export default function InvoicesHub() {
 
     const created = await createInvoice({
       ...form,
+      vatRate: parseDecimal(form.vatRate, 0),
+      discountTotal: parseDecimal(form.discountTotal, 0),
       number: form.number.trim() || getNextDocumentNumber(form.type),
       date: dateIso,
       paidAmount: form.paymentMethod === 'credit' ? creditPaidNum : grandTotal,
-      items: validItems.map((it) => ({ ...it, nameEn: it.nameEn || it.nameAr })),
+      items: validItems.map((it) => ({
+        ...it,
+        qty: parseDecimal(it.qty, 1),
+        price: parseDecimal(it.price, 0),
+        discount: parseDecimal(it.discount, 0),
+        nameEn: it.nameEn || it.nameAr,
+      })),
       customerId: finalCustId,
       customerCode: finalCode,
       customerName: finalName,
@@ -288,9 +414,17 @@ export default function InvoicesHub() {
       customerAddress: finalAddress,
       customerPostalCode: finalPostal,
     });
+    if (!created) return;
+    try {
+      localStorage.removeItem(INVOICE_DRAFT_LS_KEY);
+    } catch {}
+    setRestoredDraftBanner(false);
     setModalOpen(false);
     showToast(`${isAr ? 'تم إصدار المستند:' : 'Document issued:'} ${created.number}`);
     openInPrintStudio(created.id);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -468,15 +602,26 @@ export default function InvoicesHub() {
                   <Printer className="w-3.5 h-3.5" />
                   <span>{isAr ? 'طباعة / QR' : 'Print'}</span>
                 </button>
-                <a
-                  href={buildWhatsAppInvoiceUrl(inv, company, lang)}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300"
-                  title="WhatsApp"
+                <button
+                  type="button"
+                  disabled={sendingWaId === inv.id}
+                  onClick={() => handleSendWhatsAppPdf(inv)}
+                  className="p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 disabled:opacity-50"
+                  title={isAr ? 'إرسال الفاتورة PDF عبر واتساب' : 'Send PDF via WhatsApp'}
                 >
                   <Share2 className="w-4 h-4" />
-                </a>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeleteTarget(inv);
+                    setDeleteReason('');
+                  }}
+                  className="p-2 rounded-xl bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400"
+                  title={isAr ? 'حذف الفاتورة بأمان' : 'Delete Invoice'}
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
               </div>
             </div>
           );
@@ -586,15 +731,26 @@ export default function InvoicesHub() {
                         >
                           <Printer className="w-4 h-4" />
                         </button>
-                        <a
-                          href={buildWhatsAppInvoiceUrl(inv, company, lang)}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300"
-                          title="WhatsApp"
+                        <button
+                          type="button"
+                          disabled={sendingWaId === inv.id}
+                          onClick={() => handleSendWhatsAppPdf(inv)}
+                          className="p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 disabled:opacity-50"
+                          title={isAr ? 'إرسال الفاتورة PDF عبر واتساب' : 'Send PDF via WhatsApp'}
                         >
                           <Share2 className="w-4 h-4" />
-                        </a>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDeleteTarget(inv);
+                            setDeleteReason('');
+                          }}
+                          className="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400"
+                          title={isAr ? 'حذف الفاتورة بأمان' : 'Delete Invoice'}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
                       </div>
                     </td>
                   </tr>
@@ -648,6 +804,22 @@ export default function InvoicesHub() {
 
               {/* Modal Scrollable Body */}
               <div className="flex-1 overflow-y-auto px-5 sm:px-7 py-5 space-y-5">
+                {restoredDraftBanner && (
+                  <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-amber-900 dark:text-amber-200">
+                    <span>
+                      {isAr
+                        ? '💾 تم استعادة المسودة المحفوظة تلقائياً من آخر جلسة حتى لا يضيع عملك.'
+                        : '💾 Auto-saved draft restored from your previous session.'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={discardAutoDraft}
+                      className="px-3 py-1 rounded-xl bg-amber-200/70 dark:bg-amber-900 text-amber-950 dark:text-amber-100 text-[11px] font-black"
+                    >
+                      {isAr ? 'بدء فاتورة فارغة' : 'Start Fresh'}
+                    </button>
+                  </div>
+                )}
                 {/* Row 1: Invoice No (Sequential Editable), Doc Type, Date, Currency, VAT% */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
                   <div>
@@ -721,13 +893,13 @@ export default function InvoicesHub() {
                     <label className="block text-xs font-extrabold text-slate-600 dark:text-slate-300 mb-1.5">
                       {isAr ? 'نسبة الضريبة (%)' : 'VAT Rate (%)'}
                     </label>
-                    <input
-                      type="number"
+                    <DecimalInput
                       min={0}
                       max={50}
-                      step="0.5"
+                      decimals={2}
+                      placeholder="15"
                       value={form.vatRate}
-                      onChange={(e) => setForm({ ...form, vatRate: Number(e.target.value) })}
+                      onChange={(val) => setForm({ ...form, vatRate: val })}
                       className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-mono font-bold focus:outline-none focus:ring-2 focus:ring-teal-500"
                     />
                   </div>
@@ -888,7 +1060,7 @@ export default function InvoicesHub() {
 
                     <div className="divide-y divide-slate-200/80 dark:divide-slate-700/80">
                       {form.items.map((it, idx) => {
-                        const lineTotal = Math.max(0, Number(it.qty || 0) * Number(it.price || 0) - Number(it.discount || 0));
+                        const lineTotal = Math.max(0, parseDecimal(it.qty, 0) * parseDecimal(it.price, 0) - parseDecimal(it.discount, 0));
                         const matchedProducts = getMatchingProducts(it.nameAr);
                         const isDropOpen = openDropdownIdx === idx && products.length > 0;
 
@@ -960,11 +1132,15 @@ export default function InvoicesHub() {
                                         type="button"
                                         onMouseDown={(e) => e.preventDefault()}
                                         onClick={() => {
+                                          const currentVat = parseDecimal(form.vatRate, 15);
+                                          const netUnitPrice = getProductInvoiceUnitPrice(p, currentVat);
                                           updateLine(idx, {
                                             productId: p.id,
                                             nameAr: p.nameAr,
                                             nameEn: p.nameEn || p.nameAr,
-                                            price: Number(p.price || 0),
+                                            price: String(Number(netUnitPrice.toFixed(4))),
+                                            priceIncludesTax: Boolean(p.priceIncludesTax),
+                                            priceInclusive: p.priceInclusive || 0,
                                           });
                                           setOpenDropdownIdx(null);
                                         }}
@@ -976,12 +1152,12 @@ export default function InvoicesHub() {
                                           </div>
                                           {p.sku && (
                                             <div className="text-[10px] font-mono text-slate-400">
-                                              SKU: {p.sku} {p.unit ? `• ${p.unit}` : ''}
+                                              SKU: {p.sku} {p.unit ? `• ${p.unit}` : ''} {p.priceIncludesTax ? (isAr ? '• شامل الضريبة' : '• Incl. VAT') : ''}
                                             </div>
                                           )}
                                         </div>
                                         <span className="text-xs font-black font-mono text-teal-700 dark:text-teal-400 shrink-0">
-                                          {formatMoney(p.price, form.currency, lang)}
+                                          {formatMoney(p.priceIncludesTax ? (p.priceInclusive ?? p.price) : p.price, form.currency, lang)}
                                         </span>
                                       </button>
                                     ))
@@ -994,26 +1170,32 @@ export default function InvoicesHub() {
                               <label className="md:hidden block text-[11px] font-bold text-slate-500 mb-1">
                                 {isAr ? 'الكمية' : 'Qty'}
                               </label>
-                              <input
-                                type="number"
-                                min={1}
-                                step="1"
+                              <DecimalInput
+                                min={0.001}
+                                decimals={3}
+                                placeholder="1"
                                 value={it.qty}
-                                onChange={(e) => updateLine(idx, { qty: Math.max(1, Number(e.target.value) || 1) })}
-                                className="w-full px-3 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm font-extrabold text-center tabular-nums focus:outline-none focus:ring-2 focus:ring-teal-500"
+                                onChange={(val) => updateLine(idx, { qty: val })}
+                                className="w-full px-3 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm font-extrabold text-center font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-teal-500"
                               />
                             </div>
 
                             <div className="col-span-4 md:col-span-2">
                               <label className="md:hidden block text-[11px] font-bold text-slate-500 mb-1">
-                                {isAr ? 'سعر الوحدة' : 'Unit Price'}
+                                {isAr ? 'سعر الوحدة (قبل الضريبة)' : 'Unit Price'}
                               </label>
-                              <input
-                                type="number"
+                              <DecimalInput
                                 min={0}
-                                step="0.01"
+                                decimals={4}
+                                placeholder="0.00"
                                 value={it.price}
-                                onChange={(e) => updateLine(idx, { price: Number(e.target.value) || 0 })}
+                                onChange={(val) =>
+                                  updateLine(idx, {
+                                    price: val,
+                                    priceIncludesTax: false,
+                                    priceInclusive: 0,
+                                  })
+                                }
                                 className="w-full px-3 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm font-extrabold text-center font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-teal-500"
                               />
                             </div>
@@ -1078,13 +1260,12 @@ export default function InvoicesHub() {
                           <label className="block text-[11px] font-black text-amber-900 dark:text-amber-300 mb-1">
                             {isAr ? 'دفعة مقدمة / مدفوع جزئياً (اتركه 0 للآجل الكامل)' : 'Partial Upfront Paid (0 for full credit)'}
                           </label>
-                          <input
-                            type="number"
+                          <DecimalInput
                             min={0}
                             max={grandTotal}
-                            step="0.01"
+                            decimals={2}
                             value={form.paidAmount}
-                            onChange={(e) => setForm({ ...form, paidAmount: e.target.value })}
+                            onChange={(val) => setForm({ ...form, paidAmount: val })}
                             placeholder="0.00"
                             className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 text-sm font-mono font-bold"
                           />
@@ -1105,12 +1286,12 @@ export default function InvoicesHub() {
                         <label className="block text-xs font-extrabold text-slate-600 dark:text-slate-300 mb-1">
                           {isAr ? 'خصم إضافي (اختياري)' : 'Discount'}
                         </label>
-                        <input
-                          type="number"
+                        <DecimalInput
                           min={0}
-                          step="0.01"
+                          decimals={2}
+                          placeholder="0.00"
                           value={form.discountTotal}
-                          onChange={(e) => setForm({ ...form, discountTotal: Number(e.target.value) || 0 })}
+                          onChange={(val) => setForm({ ...form, discountTotal: val })}
                           className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-mono font-bold"
                         />
                       </div>
@@ -1169,12 +1350,82 @@ export default function InvoicesHub() {
                 </button>
                 <button
                   type="submit"
-                  className="px-7 py-2.5 rounded-2xl bg-gradient-to-r from-teal-600 to-emerald-600 hover:brightness-105 text-white font-black text-xs sm:text-sm shadow-md transition"
+                  disabled={isSubmitting}
+                  className="px-7 py-2.5 rounded-2xl bg-gradient-to-r from-teal-600 to-emerald-600 hover:brightness-105 disabled:opacity-60 text-white font-black text-xs sm:text-sm shadow-md transition"
                 >
-                  {isAr ? 'حفظ وإصدار مع ZATCA QR' : 'Issue with ZATCA QR'}
+                  {isSubmitting
+                    ? isAr
+                      ? 'جاري الحفظ والإصدار...'
+                      : 'Saving...'
+                    : isAr
+                    ? 'حفظ وإصدار مع ZATCA QR'
+                    : 'Issue with ZATCA QR'}
                 </button>
               </div>
             </form>
+          </div>,
+          document.body
+        )}
+
+      {/* Safe Invoice Delete Confirmation Modal */}
+      {deleteTarget &&
+        createPortal(
+          <div
+            dir={isAr ? 'rtl' : 'ltr'}
+            className="fixed inset-0 z-[110] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4 no-print"
+          >
+            <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl border border-rose-200 dark:border-rose-900 shadow-2xl p-6 space-y-4">
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 rounded-2xl bg-rose-100 dark:bg-rose-950 text-rose-600 flex items-center justify-center shrink-0">
+                  <Trash2 className="w-6 h-6" />
+                </div>
+                <div>
+                  <h3 className="font-black text-base text-slate-900 dark:text-white">
+                    {isAr ? `تأكيد حذف الفاتورة #${deleteTarget.number}` : `Confirm Delete #${deleteTarget.number}`}
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    {deleteTarget.customerName} — {formatMoney(deleteTarget.total, deleteTarget.currency, lang)}
+                  </p>
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-2xl bg-rose-50/80 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900 text-xs text-rose-800 dark:text-rose-200 space-y-1 font-bold leading-relaxed">
+                <p>{isAr ? '• سيتم أخذ نسخة احتياطية أمان تلقائياً قبل الحذف.' : '• An automatic safety backup will be saved before deletion.'}</p>
+                <p>{isAr ? '• سيتم عكس حركة المخزون وإرجاع الكميات للفرع تلقائياً.' : '• Branch inventory quantities will be accurately reversed.'}</p>
+                <p>{isAr ? '• سيتم تحديث رصيد/مديونية العميل وتوثيق العملية في سجل الرقابة (Audit Log).' : '• Customer balance will be updated and logged in Audit Trail.'}</p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-extrabold text-slate-600 dark:text-slate-300 mb-1">
+                  {isAr ? 'سبب الحذف (اختياري — يُسجّل في سجل العمليات)' : 'Reason for deletion (optional)'}
+                </label>
+                <input
+                  type="text"
+                  value={deleteReason}
+                  onChange={(e) => setDeleteReason(e.target.value)}
+                  placeholder={isAr ? 'مثال: إدخال بالخطأ / فاتورة مكررة' : 'e.g. Entered by mistake / duplicate'}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setDeleteTarget(null)}
+                  className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold"
+                >
+                  {isAr ? 'إلغاء' : 'Cancel'}
+                </button>
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={handleConfirmDeleteInvoice}
+                  className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-black"
+                >
+                  {deleting ? (isAr ? 'جاري الحذف...' : 'Deleting...') : isAr ? 'تأكيد الحذف الآن' : 'Confirm Delete'}
+                </button>
+              </div>
+            </div>
           </div>,
           document.body
         )}

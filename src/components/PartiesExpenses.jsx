@@ -15,6 +15,8 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { formatMoney } from '../utils/exportUtils';
+import DecimalInput from './DecimalInput';
+import { parseDecimal } from '../utils/numberInput';
 
 const EMPTY_PARTY = {
   id: '',
@@ -71,6 +73,7 @@ export default function PartiesExpenses() {
       ...partyForm,
       code: partyForm.code.trim() || getNextPartyCode(activePartyType),
       name: partyForm.name.trim(),
+      balance: parseDecimal(partyForm.balance, 0),
     });
     setPartyForm(EMPTY_PARTY);
   };
@@ -105,8 +108,9 @@ export default function PartiesExpenses() {
   const handleAddExpense = async (e) => {
     e.preventDefault();
     if (!expForm.supplierName.trim() || !expForm.subtotal) return;
-    const sub = Number(expForm.subtotal);
-    const vat = Number(((sub * Number(expForm.vatRate || 0)) / 100).toFixed(2));
+    const sub = parseDecimal(expForm.subtotal, 0);
+    const vatRateNum = parseDecimal(expForm.vatRate, 0);
+    const vat = Number(((sub * vatRateNum) / 100).toFixed(2));
     await saveExpense({
       supplierName: expForm.supplierName.trim(),
       category: expForm.category,
@@ -119,18 +123,20 @@ export default function PartiesExpenses() {
       supplierName: '',
       category: 'مشتريات مخزون',
       subtotal: '',
-      vatRate: company.defaultVatRate ?? 15,
+      vatRate: String(company.defaultVatRate ?? 15),
       notes: '',
     });
   };
 
   const handleAddVoucher = async (e) => {
     e.preventDefault();
-    if (!voucherForm.amount || Number(voucherForm.amount) <= 0) return;
+    const voucherAmt = parseDecimal(voucherForm.amount, 0);
+    if (!voucherAmt || voucherAmt <= 0) return;
     const list = voucherForm.partyType === 'supplier' ? suppliers : customers;
     const party = list.find((p) => p.id === voucherForm.partyId) || list[0];
     await recordVoucher({
       ...voucherForm,
+      amount: voucherAmt,
       partyId: party?.id || '',
       partyName: party?.name || '-',
       reference: `VCH-${Math.floor(1000 + Math.random() * 9000)}`,
@@ -306,11 +312,11 @@ export default function PartiesExpenses() {
                   {isAr ? 'رصيد المديونية (ذمم)' : 'Credit Balance / Due'}
                 </label>
                 <div className="flex gap-2">
-                  <input
-                    type="number"
-                    step="0.01"
+                  <DecimalInput
+                    decimals={2}
+                    placeholder="0.00"
                     value={partyForm.balance}
-                    onChange={(e) => setPartyForm({ ...partyForm, balance: e.target.value })}
+                    onChange={(val) => setPartyForm({ ...partyForm, balance: val })}
                     className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-mono font-bold"
                   />
                   <button
@@ -438,21 +444,23 @@ export default function PartiesExpenses() {
               onChange={(e) => setExpForm({ ...expForm, category: e.target.value })}
               className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs"
             />
-            <input
+            <DecimalInput
               required
-              type="number"
-              step="0.01"
+              min={0}
+              decimals={2}
               placeholder={isAr ? 'المبلغ قبل الضريبة *' : 'Subtotal (Excl. VAT) *'}
               value={expForm.subtotal}
-              onChange={(e) => setExpForm({ ...expForm, subtotal: e.target.value })}
-              className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold"
+              onChange={(val) => setExpForm({ ...expForm, subtotal: val })}
+              className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold font-mono"
             />
-            <input
-              type="number"
+            <DecimalInput
+              min={0}
+              max={50}
+              decimals={2}
               placeholder={isAr ? 'الضريبة %' : 'VAT %'}
               value={expForm.vatRate}
-              onChange={(e) => setExpForm({ ...expForm, vatRate: e.target.value })}
-              className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold"
+              onChange={(val) => setExpForm({ ...expForm, vatRate: val })}
+              className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold font-mono"
             />
             <button type="submit" className="px-4 py-2.5 rounded-xl bg-teal-600 text-white font-extrabold text-xs">
               + {isAr ? 'تسجيل مصروف' : 'Add Expense'}
@@ -518,14 +526,14 @@ export default function PartiesExpenses() {
                 </option>
               ))}
             </select>
-            <input
+            <DecimalInput
               required
-              type="number"
-              step="0.01"
+              min={0.01}
+              decimals={2}
               placeholder={isAr ? 'المبلغ *' : 'Amount *'}
               value={voucherForm.amount}
-              onChange={(e) => setVoucherForm({ ...voucherForm, amount: e.target.value })}
-              className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold"
+              onChange={(val) => setVoucherForm({ ...voucherForm, amount: val })}
+              className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold font-mono"
             />
             <input
               placeholder={isAr ? 'البيان / الملاحظة' : 'Notes'}

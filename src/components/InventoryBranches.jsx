@@ -14,6 +14,9 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { formatMoney } from '../utils/exportUtils';
+import DecimalInput from './DecimalInput';
+import { extractNetFromInclusive, computeInclusiveFromNet } from '../utils/invoiceMath';
+import { parseDecimal } from '../utils/numberInput';
 
 const PRODUCT_UNITS = ['حبة', 'قطعة', 'كرتون', 'علبة', 'كيلو', 'متر', 'لتر', 'جهاز', 'خدمة'];
 
@@ -44,13 +47,14 @@ export default function InventoryBranches() {
     category: 'منتجات عامة',
     unit: 'حبة',
     price: '',
+    priceIncludesTax: true,
     cost: '',
     wholesalePrice: '',
-    taxRate: defaultVat,
-    minStock: 5,
+    taxRate: String(defaultVat),
+    minStock: '5',
     location: '',
     notes: '',
-    initialQty: 10,
+    initialQty: '10',
     stockByBranch: null,
   });
 
@@ -68,13 +72,27 @@ export default function InventoryBranches() {
 
   const isEditing = Boolean(prodForm.id);
 
-  // Live profit margin preview in form
+  // Live net/tax breakdown & profit margin preview in form
+  const priceBreakdown = useMemo(() => {
+    const raw = parseDecimal(prodForm.price, 0);
+    const rate = Math.max(0, parseDecimal(prodForm.taxRate, defaultVat));
+    if (raw <= 0) return null;
+    if (prodForm.priceIncludesTax) {
+      const net = extractNetFromInclusive(raw, rate);
+      const vat = Math.max(0, Number((raw - net).toFixed(2)));
+      return { inclusive: raw, net, vat };
+    }
+    const inclusive = computeInclusiveFromNet(raw, rate);
+    const vat = Math.max(0, Number((inclusive - raw).toFixed(2)));
+    return { inclusive, net: raw, vat };
+  }, [prodForm.price, prodForm.priceIncludesTax, prodForm.taxRate, defaultVat]);
+
   const marginPct = useMemo(() => {
-    const p = Number(prodForm.price || 0);
-    const c = Number(prodForm.cost || 0);
+    const p = priceBreakdown ? priceBreakdown.net : parseDecimal(prodForm.price, 0);
+    const c = parseDecimal(prodForm.cost, 0);
     if (p <= 0 || c <= 0) return null;
     return (((p - c) / p) * 100).toFixed(1);
-  }, [prodForm.price, prodForm.cost]);
+  }, [priceBreakdown, prodForm.price, prodForm.cost]);
 
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -115,11 +133,17 @@ export default function InventoryBranches() {
     const stockByBranch = { ...(prodForm.stockByBranch || {}) };
     branches.forEach((b) => {
       if (b.id === activeBranchId) {
-        stockByBranch[b.id] = Number(prodForm.initialQty || 0);
+        stockByBranch[b.id] = parseDecimal(prodForm.initialQty, 0);
       } else if (stockByBranch[b.id] === undefined) {
         stockByBranch[b.id] = 0;
       }
     });
+    const enteredPrice = parseDecimal(prodForm.price, 0);
+    const rate = Math.max(0, parseDecimal(prodForm.taxRate, defaultVat));
+    const isInc = Boolean(prodForm.priceIncludesTax);
+    const netUnitPrice = isInc ? extractNetFromInclusive(enteredPrice, rate) : enteredPrice;
+    const inclusiveUnitPrice = isInc ? enteredPrice : computeInclusiveFromNet(enteredPrice, rate);
+
     await saveProduct({
       id: prodForm.id || undefined,
       sku: prodForm.sku.trim() || `SKU-${String(products.length + 101).padStart(4, '0')}`,
@@ -128,11 +152,13 @@ export default function InventoryBranches() {
       nameEn: prodForm.nameEn.trim() || prodForm.nameAr.trim(),
       category: prodForm.category.trim() || 'عام',
       unit: prodForm.unit || 'حبة',
-      price: Number(prodForm.price || 0),
-      cost: Number(prodForm.cost || 0),
-      wholesalePrice: prodForm.wholesalePrice !== '' ? Number(prodForm.wholesalePrice) : 0,
-      taxRate: Number(prodForm.taxRate ?? defaultVat),
-      minStock: Number(prodForm.minStock ?? 5),
+      price: netUnitPrice,
+      priceIncludesTax: isInc,
+      priceInclusive: inclusiveUnitPrice,
+      cost: parseDecimal(prodForm.cost, 0),
+      wholesalePrice: prodForm.wholesalePrice !== '' ? parseDecimal(prodForm.wholesalePrice, 0) : 0,
+      taxRate: rate,
+      minStock: parseDecimal(prodForm.minStock, 5),
       location: prodForm.location.trim(),
       notes: prodForm.notes.trim(),
       stockByBranch,
@@ -141,6 +167,7 @@ export default function InventoryBranches() {
   };
 
   const handleEditProduct = (p) => {
+    const isInc = Boolean(p.priceIncludesTax);
     setProdForm({
       id: p.id,
       sku: p.sku || '',
@@ -149,14 +176,15 @@ export default function InventoryBranches() {
       nameEn: p.nameEn || '',
       category: p.category || 'منتجات عامة',
       unit: p.unit || 'حبة',
-      price: String(p.price ?? ''),
+      price: String(isInc ? (p.priceInclusive ?? p.price ?? '') : (p.price ?? '')),
+      priceIncludesTax: isInc,
       cost: String(p.cost ?? ''),
       wholesalePrice: p.wholesalePrice ? String(p.wholesalePrice) : '',
-      taxRate: p.taxRate ?? defaultVat,
-      minStock: p.minStock ?? 5,
+      taxRate: String(p.taxRate ?? defaultVat),
+      minStock: String(p.minStock ?? 5),
       location: p.location || '',
       notes: p.notes || '',
-      initialQty: p.stockByBranch?.[activeBranchId] ?? 0,
+      initialQty: String(p.stockByBranch?.[activeBranchId] ?? 0),
       stockByBranch: p.stockByBranch || {},
     });
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -175,10 +203,10 @@ export default function InventoryBranches() {
       productId: transferForm.productId || products[0]?.id,
       fromBranchId: transferForm.fromBranchId,
       toBranchId: transferForm.toBranchId,
-      qty: Number(transferForm.qty),
+      qty: parseDecimal(transferForm.qty, 0),
       notes: transferForm.notes,
     });
-    if (ok) setTransferForm((prev) => ({ ...prev, qty: 5, notes: '' }));
+    if (ok) setTransferForm((prev) => ({ ...prev, qty: '5', notes: '' }));
   };
 
   const getBranchName = (id) => {
@@ -366,32 +394,63 @@ export default function InventoryBranches() {
               </div>
 
               <div>
-                <label className="block text-[11px] font-extrabold text-slate-500 mb-1">
-                  {isAr ? 'سعر البيع (قطاعي) *' : 'Sale Price *'}
-                </label>
-                <input
+                <div className="flex items-center justify-between gap-1 mb-1">
+                  <label className="text-[11px] font-extrabold text-slate-500">
+                    {prodForm.priceIncludesTax
+                      ? isAr
+                        ? 'سعر البيع (شامل الضريبة) *'
+                        : 'Sale Price (Tax-Incl.) *'
+                      : isAr
+                      ? 'سعر البيع (قبل الضريبة) *'
+                      : 'Sale Price (Excl. Tax) *'}
+                  </label>
+                  <label className="inline-flex items-center gap-1 text-[10px] font-black text-teal-700 dark:text-teal-400 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(prodForm.priceIncludesTax)}
+                      onChange={(e) => setProdForm({ ...prodForm, priceIncludesTax: e.target.checked })}
+                      className="rounded accent-teal-600"
+                    />
+                    <span>{isAr ? 'شامل الضريبة' : 'Incl. VAT'}</span>
+                  </label>
+                </div>
+                <DecimalInput
                   required
-                  type="number"
                   min={0}
-                  step="0.01"
-                  placeholder="0.00"
+                  decimals={4}
+                  placeholder="3000"
                   value={prodForm.price}
-                  onChange={(e) => setProdForm({ ...prodForm, price: e.target.value })}
+                  onChange={(val) => setProdForm({ ...prodForm, price: val })}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-mono font-black text-teal-700 dark:text-teal-400"
                 />
+                {priceBreakdown && (
+                  <div className="mt-1 text-[10px] font-bold text-slate-500 flex flex-wrap gap-x-2">
+                    <span>
+                      {isAr ? 'صافي بالفاتورة:' : 'Invoice Net:'}{' '}
+                      <strong dir="ltr" className="font-mono text-slate-800 dark:text-slate-200">
+                        {priceBreakdown.net.toFixed(2)}
+                      </strong>
+                    </span>
+                    <span>
+                      {isAr ? 'ضريبة:' : 'VAT:'}{' '}
+                      <strong dir="ltr" className="font-mono text-teal-700 dark:text-teal-400">
+                        {priceBreakdown.vat.toFixed(2)}
+                      </strong>
+                    </span>
+                  </div>
+                )}
               </div>
 
               <div>
                 <label className="block text-[11px] font-extrabold text-slate-500 mb-1">
                   {isAr ? 'سعر التكلفة / الشراء' : 'Cost Price'}
                 </label>
-                <input
-                  type="number"
+                <DecimalInput
                   min={0}
-                  step="0.01"
+                  decimals={4}
                   placeholder="0.00"
                   value={prodForm.cost}
-                  onChange={(e) => setProdForm({ ...prodForm, cost: e.target.value })}
+                  onChange={(val) => setProdForm({ ...prodForm, cost: val })}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-mono font-bold"
                 />
               </div>
@@ -400,13 +459,12 @@ export default function InventoryBranches() {
                 <label className="block text-[11px] font-extrabold text-slate-500 mb-1">
                   {isAr ? 'سعر الجملة (اختياري)' : 'Wholesale Price (Optional)'}
                 </label>
-                <input
-                  type="number"
+                <DecimalInput
                   min={0}
-                  step="0.01"
+                  decimals={4}
                   placeholder="0.00"
                   value={prodForm.wholesalePrice}
-                  onChange={(e) => setProdForm({ ...prodForm, wholesalePrice: e.target.value })}
+                  onChange={(val) => setProdForm({ ...prodForm, wholesalePrice: val })}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-mono"
                 />
               </div>
@@ -415,11 +473,12 @@ export default function InventoryBranches() {
                 <label className="block text-[11px] font-extrabold text-slate-500 mb-1">
                   {isAr ? `الرصيد في (${getBranchName(activeBranchId)})` : `Stock in Active Branch`}
                 </label>
-                <input
-                  type="number"
+                <DecimalInput
                   min={0}
+                  decimals={3}
+                  placeholder="10"
                   value={prodForm.initialQty}
-                  onChange={(e) => setProdForm({ ...prodForm, initialQty: e.target.value })}
+                  onChange={(val) => setProdForm({ ...prodForm, initialQty: val })}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-mono font-black"
                 />
               </div>
@@ -428,11 +487,12 @@ export default function InventoryBranches() {
                 <label className="block text-[11px] font-extrabold text-slate-500 mb-1">
                   {isAr ? 'حد التنبيه لإعادة الطلب (Min Stock)' : 'Min Stock Alert Level'}
                 </label>
-                <input
-                  type="number"
+                <DecimalInput
                   min={0}
+                  decimals={2}
+                  placeholder="5"
                   value={prodForm.minStock}
-                  onChange={(e) => setProdForm({ ...prodForm, minStock: e.target.value })}
+                  onChange={(val) => setProdForm({ ...prodForm, minStock: val })}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-mono font-bold"
                 />
               </div>
@@ -442,13 +502,12 @@ export default function InventoryBranches() {
                   {isAr ? 'نسبة الضريبة (%) / موقع الرف' : 'VAT % & Shelf Location'}
                 </label>
                 <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="number"
+                  <DecimalInput
                     min={0}
                     max={50}
-                    step="0.5"
+                    decimals={2}
                     value={prodForm.taxRate}
-                    onChange={(e) => setProdForm({ ...prodForm, taxRate: e.target.value })}
+                    onChange={(val) => setProdForm({ ...prodForm, taxRate: val })}
                     title={isAr ? 'نسبة الضريبة %' : 'VAT %'}
                     className="w-full px-2.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono font-bold text-center"
                   />
@@ -541,9 +600,23 @@ export default function InventoryBranches() {
                             </div>
                           </td>
                           <td className="py-3 px-2 text-end">
-                            <div className="font-black text-teal-700 dark:text-teal-400 tabular-nums">
-                              {formatMoney(p.price, currency, lang)}
-                            </div>
+                            {p.priceIncludesTax ? (
+                              <>
+                                <div className="font-black text-teal-700 dark:text-teal-400 tabular-nums">
+                                  {formatMoney(p.priceInclusive ?? p.price, currency, lang)}
+                                  <span className="ms-1 px-1.5 py-0.5 rounded bg-teal-50 dark:bg-teal-950 text-[9px] font-black text-teal-700 dark:text-teal-300">
+                                    {isAr ? 'شامل الضريبة' : 'Incl. VAT'}
+                                  </span>
+                                </div>
+                                <div className="text-[10px] text-slate-500 font-mono">
+                                  {isAr ? 'قبل الضريبة:' : 'Net:'} {Number(p.price || 0).toFixed(2)}
+                                </div>
+                              </>
+                            ) : (
+                              <div className="font-black text-teal-700 dark:text-teal-400 tabular-nums">
+                                {formatMoney(p.price, currency, lang)}
+                              </div>
+                            )}
                             {Number(p.wholesalePrice || 0) > 0 && (
                               <div className="text-[10px] text-slate-400 font-mono">
                                 {isAr ? 'جملة:' : 'WS:'} {Number(p.wholesalePrice).toFixed(2)}
@@ -723,13 +796,13 @@ export default function InventoryBranches() {
                 </option>
               ))}
             </select>
-            <input
-              type="number"
-              min={1}
+            <DecimalInput
+              min={0.01}
+              decimals={3}
               value={transferForm.qty}
-              onChange={(e) => setTransferForm({ ...transferForm, qty: e.target.value })}
+              onChange={(val) => setTransferForm({ ...transferForm, qty: val })}
               placeholder={isAr ? 'الكمية' : 'Qty'}
-              className="px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold"
+              className="px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold font-mono"
             />
             <button type="submit" className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs">
               {isAr ? 'تنفيذ النقل الآن' : 'Transfer Stock'}

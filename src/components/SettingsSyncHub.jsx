@@ -20,17 +20,26 @@ import {
   Image as ImageIcon,
   Database,
   RotateCcw,
+  Lock,
+  KeyRound,
+  Users,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { GEMINI_MODELS, testGeminiConnection } from '../services/geminiService';
 import {
   buildSyncPairingUrl,
-  createEncryptedBackupString,
-  decryptAndRestoreBackup,
-  exportFullSnapshot,
 } from '../services/syncEngine';
+import {
+  verifyBackupFileText,
+  restoreVerifiedSnapshot,
+} from '../services/backupService';
 import { generateQRCodeDataUrl } from '../utils/zatcaQr';
 import { CURRENCIES } from '../utils/exportUtils';
+import DecimalInput from './DecimalInput';
+import OwnerControlModal from './OwnerControlModal';
+import { ACTIVE_TENANT_ID } from '../utils/tenantManager';
+import { parseDecimal } from '../utils/numberInput';
+import { hashPassword } from '../utils/securityLicense';
 
 export default function SettingsSyncHub() {
   const {
@@ -51,6 +60,15 @@ export default function SettingsSyncHub() {
     effectiveDemoMode,
     loadDemoPreview,
     resetCleanWorkspace,
+    autoBackups,
+    triggerManualBackup,
+    securityConfig,
+    updateSecurityConfig,
+    users,
+    changeUserPassword,
+    navigateTo,
+    lockScreen,
+    logAudit,
     showToast,
   } = useApp();
 
@@ -67,6 +85,10 @@ export default function SettingsSyncHub() {
   const [pairingQrUrl, setPairingQrUrl] = useState('');
   const [pairCodeInput, setPairCodeInput] = useState('');
   const [backupPassword, setBackupPassword] = useState('');
+  const [pendingRestore, setPendingRestore] = useState(null);
+  const [restoring, setRestoring] = useState(false);
+  const [ownerModalOpen, setOwnerModalOpen] = useState(false);
+  const [clientMasterPassInput, setClientMasterPassInput] = useState('');
 
   // Company Identity & Electronic Signature Pad
   const [companyForm, setCompanyForm] = useState(company);
@@ -137,33 +159,17 @@ export default function SettingsSyncHub() {
     showToast(isAr ? 'تم توليد رمز مزامنة جديد' : 'Generated new sync code');
   };
 
-  // Encrypted AES-256 Backup & Restore
+  // Verified Backup & Restore (with Pre-Restore Integrity Check + Automatic Safety Backup)
   const handleDownloadEncryptedBackup = async () => {
     if (!backupPassword.trim() || backupPassword.length < 4) {
       showToast(isAr ? 'أدخل كلمة مرور من 4 أحرف على الأقل لتشفير النسخة' : 'Enter a password (4+ chars) to encrypt backup', 'error');
       return;
     }
-    const encStr = await createEncryptedBackupString(backupPassword.trim());
-    const blob = new Blob([encStr], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `FatoraPro-Encrypted-Backup-${new Date().toISOString().slice(0, 10)}.fatora.enc`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast(isAr ? 'تم تنزيل النسخة الاحتياطية المشفرة (AES-256-GCM)!' : 'AES-256 encrypted backup downloaded!');
+    await triggerManualBackup({ encrypted: true, password: backupPassword.trim() });
   };
 
   const handleDownloadJsonBackup = async () => {
-    const snap = await exportFullSnapshot();
-    const blob = new Blob([JSON.stringify(snap, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `FatoraPro-Backup-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast(isAr ? 'تم تصدير النسخة الاحتياطية بصيغة JSON' : 'JSON backup exported');
+    await triggerManualBackup({ encrypted: false });
   };
 
   const handleRestoreBackupFile = async (e) => {
@@ -171,18 +177,46 @@ export default function SettingsSyncHub() {
     if (!file) return;
     try {
       const text = await file.text();
-      await decryptAndRestoreBackup(text, backupPassword.trim());
-      await reloadAllFromDB();
-      showToast(isAr ? 'تمت استعادة ودمج جميع البيانات بنجاح!' : 'Backup restored and merged cleanly!');
-    } catch {
-      showToast(
-        isAr
-          ? 'فشل فك التشفير — تأكد من كلمة مرور التشفير أو سلامة الملف.'
-          : 'Decryption failed — verify backup password or file integrity.',
-        'error'
-      );
+      const verified = await verifyBackupFileText(text, backupPassword.trim());
+      if (!verified.ok) {
+        const errMsg =
+          verified.error === 'PASSWORD_REQUIRED'
+            ? isAr
+              ? 'هذا الملف مشفّر — أدخل كلمة مرور التشفير أولاً ثم أعد اختيار الملف.'
+              : 'File is encrypted — enter password first.'
+            : verified.error === 'CHECKSUM_MISMATCH'
+            ? isAr
+              ? 'تنبيه أمان: فشل التحقق من سلامة الملف (Checksum غير مطابق — الملف تالف أو معدّل).'
+              : 'Integrity check failed (checksum mismatch).'
+            : isAr
+            ? 'فشل قراءة الملف أو فك التشفير — تأكد من سلامة الملف وكلمة المرور.'
+            : 'Invalid backup file or wrong password.';
+        showToast(errMsg, 'error');
+        return;
+      }
+      setPendingRestore({ ...verified, filename: file.name });
     } finally {
       e.target.value = '';
+    }
+  };
+
+  const handleConfirmVerifiedRestore = async () => {
+    if (!pendingRestore?.snapshot || restoring) return;
+    setRestoring(true);
+    try {
+      await restoreVerifiedSnapshot(pendingRestore.snapshot, { replaceAll: true });
+      await logAudit(
+        'RESTORE_BACKUP',
+        pendingRestore.filename || 'auto_backup',
+        `استعادة نسخة احتياطية موثّقة (${pendingRestore.summary?.invoices || 0} فاتورة، ${pendingRestore.summary?.products || 0} صنف)`
+      );
+      await reloadAllFromDB();
+      setPendingRestore(null);
+      showToast(isAr ? 'تم أخذ نسخة أمان واستعادة جميع البيانات بنجاح 100%!' : 'Safety backup saved & data restored!');
+    } catch {
+      showToast(isAr ? 'حدث خطأ أثناء الاستعادة — بياناتك الأصلية محفوظة في النسخة الأمان.' : 'Restore failed', 'error');
+    } finally {
+      setRestoring(false);
     }
   };
 
@@ -380,13 +414,13 @@ export default function SettingsSyncHub() {
             </div>
             <div>
               <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">{isAr ? 'الضريبة %' : 'VAT %'}</label>
-              <input
-                type="number"
-                min="0"
-                max="100"
-                step="0.5"
+              <DecimalInput
+                min={0}
+                max={100}
+                decimals={2}
+                placeholder="15"
                 value={companyForm.defaultVatRate ?? 15}
-                onChange={(e) => setCompanyForm({ ...companyForm, defaultVatRate: Number(e.target.value || 0) })}
+                onChange={(val) => setCompanyForm({ ...companyForm, defaultVatRate: val })}
                 className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono font-bold"
               />
             </div>
@@ -542,11 +576,111 @@ export default function SettingsSyncHub() {
 
           <button
             type="button"
-            onClick={() => updateCompany(companyForm)}
+            onClick={() => updateCompany({ ...companyForm, defaultVatRate: parseDecimal(companyForm.defaultVatRate, 15) })}
             className="px-6 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-extrabold shadow-sm transition"
           >
             {isAr ? 'حفظ كافة بيانات المنشأة فوراً' : 'Save Company Profile'}
           </button>
+        </div>
+      </section>
+
+      {/* SECTION 0B: Passwords & Access Security (Client License Password + Cashier Passwords + Optional Startup Lock) */}
+      <section className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center">
+              <KeyRound className="w-5 h-5 text-teal-600" />
+            </div>
+            <div>
+              <h3 className="font-black text-sm text-slate-900 dark:text-white">
+                {isAr ? 'إعدادات كلمات المرور والدخول (العميل والكاشير)' : 'Access & Password Settings (Client & Cashiers)'}
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                {isAr
+                  ? 'خصّص باسورد للعميل/الترخيص وباسورد لكل كاشير، وفعّل أو عطّل شاشة القفل عند الفتح بسهولة.'
+                  : 'Set a client/license password & per-cashier passwords, and toggle startup lock anytime.'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={lockScreen}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-extrabold"
+          >
+            <Lock className="w-3.5 h-3.5" />
+            <span>{isAr ? 'قفل الشاشة الآن' : 'Lock Screen Now'}</span>
+          </button>
+        </div>
+
+        <label className="flex items-center gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 cursor-pointer text-xs font-bold text-slate-800 dark:text-slate-200">
+          <input
+            type="checkbox"
+            checked={Boolean(securityConfig?.requireLoginOnStart)}
+            onChange={(e) => {
+              const checked = e.target.checked;
+              updateSecurityConfig({ requireLoginOnStart: checked });
+              showToast(
+                checked
+                  ? isAr
+                    ? 'تم تفعيل شاشة الدخول بكلمة مرور عند فتح البرنامج'
+                    : 'Startup password lock enabled'
+                  : isAr
+                  ? 'تم تعطيل القفل التلقائي — يفتح البرنامج مباشرة'
+                  : 'Startup password lock disabled'
+              );
+            }}
+            className="w-4 h-4 accent-teal-600 rounded"
+          />
+          <span>
+            {isAr
+              ? 'طلب كلمة المرور تلقائياً عند فتح البرنامج (يمكنك تفعيله أو تعطيله في أي وقت)'
+              : 'Require password automatically on app startup (toggle anytime)'}
+          </span>
+        </label>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs items-end">
+          <div>
+            <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">
+              {isAr ? 'باسورد العميل / الترخيص الرئيسي' : 'Client / License Master Password'}
+            </label>
+            <div className="flex gap-2">
+              <input
+                type="password"
+                dir="ltr"
+                value={clientMasterPassInput}
+                onChange={(e) => setClientMasterPassInput(e.target.value)}
+                placeholder={isAr ? 'أدخل باسورد العميل (4+ أحرف)...' : 'Enter client password (4+ chars)...'}
+                className="flex-1 px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono"
+              />
+              <button
+                type="button"
+                onClick={async () => {
+                  if (clientMasterPassInput.trim().length < 4) {
+                    showToast(isAr ? 'أدخل كلمة مرور من 4 أحرف على الأقل' : 'Enter at least 4 characters', 'error');
+                    return;
+                  }
+                  const clientMasterPasswordHash = await hashPassword(clientMasterPassInput.trim(), ACTIVE_TENANT_ID);
+                  await updateSecurityConfig({ clientMasterPasswordHash, setupCompleted: true });
+                  setClientMasterPassInput('');
+                  showToast(isAr ? 'تم حفظ باسورد العميل/الترخيص بنجاح!' : 'Client master password saved!');
+                }}
+                className="px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-extrabold shrink-0"
+              >
+                {isAr ? 'حفظ الباسورد' : 'Save Password'}
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => navigateTo('team')}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 font-extrabold"
+            >
+              <Users className="w-4 h-4" />
+              <span>{isAr ? 'إدارة كلمات مرور الكاشير والموظفين' : 'Manage Cashier & Staff Passwords'}</span>
+            </button>
+          </div>
         </div>
       </section>
 
@@ -845,45 +979,142 @@ export default function SettingsSyncHub() {
               </button>
             </div>
 
-            {/* AES-256 Encrypted Backup Bar */}
-            <div className="p-4 rounded-2xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/50 dark:bg-emerald-950/20 space-y-3">
-              <div className="flex items-center gap-2 font-extrabold text-emerald-800 dark:text-emerald-300">
-                <Shield className="w-4 h-4" />
-                {isAr ? 'النسخ الاحتياطي المشفّر (AES-256-GCM) والاستعادة' : 'AES-256-GCM Encrypted Backup & Restore'}
+            {/* Bulletproof Backup & Verified Restore Bar */}
+            <div className="p-4 rounded-2xl border-2 border-emerald-300/80 dark:border-emerald-800 bg-emerald-50/60 dark:bg-emerald-950/20 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 font-black text-emerald-800 dark:text-emerald-300 text-sm">
+                  <Shield className="w-4 h-4" />
+                  {isAr ? 'نظام النسخ الاحتياطي والاستعادة المضمون 100%' : '100% Verified Backup & Restore System'}
+                </div>
+                <span dir="ltr" className="text-[10px] font-mono px-2 py-0.5 rounded bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 text-slate-600 dark:text-slate-300">
+                  Tenant: {ACTIVE_TENANT_ID}
+                </span>
               </div>
+
               <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleDownloadJsonBackup}
+                  className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black flex items-center gap-1.5 shadow-sm"
+                >
+                  <Download className="w-4 h-4" />
+                  {isAr ? 'نسخ احتياطي الآن (ملف كامل)' : 'Backup Now (Full File)'}
+                </button>
+                <label className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-900 dark:bg-slate-700 text-white font-black cursor-pointer flex items-center gap-1.5 shadow-sm">
+                  <Upload className="w-4 h-4" />
+                  {isAr ? 'استعادة نسخة احتياطية' : 'Restore Backup'}
+                  <input type="file" accept=".enc,.json" onChange={handleRestoreBackupFile} className="hidden" />
+                </label>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-emerald-200/70 dark:border-emerald-900">
                 <div dir="ltr" className="flex-1 min-w-[180px]">
                   <input
                     type="password"
                     value={backupPassword}
                     onChange={(e) => setBackupPassword(e.target.value)}
-                    placeholder={isAr ? 'Password for AES-256 encryption' : 'Encryption password'}
+                    placeholder={isAr ? 'كلمة مرور اختيارية للتشفير (AES-256)' : 'Optional AES-256 encryption password'}
                     className="w-full px-3 py-2 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-white dark:bg-slate-900 font-mono"
                   />
                 </div>
                 <button
+                  type="button"
                   onClick={handleDownloadEncryptedBackup}
-                  className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold flex items-center gap-1.5"
+                  className="px-3.5 py-2 rounded-xl bg-white dark:bg-slate-800 border border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 font-bold flex items-center gap-1.5"
                 >
                   <Download className="w-3.5 h-3.5" />
                   {isAr ? 'تصدير مشفّر (.enc)' : 'Export AES-256'}
                 </button>
-                <button
-                  onClick={handleDownloadJsonBackup}
-                  className="px-3.5 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold"
-                >
-                  JSON
-                </button>
-                <label className="px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-slate-700 text-white font-bold cursor-pointer flex items-center gap-1.5">
-                  <Upload className="w-3.5 h-3.5" />
-                  {isAr ? 'استعادة ملف' : 'Restore File'}
-                  <input type="file" accept=".enc,.json" onChange={handleRestoreBackupFile} className="hidden" />
-                </label>
               </div>
+
+              {pendingRestore && (
+                <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border-2 border-amber-400 space-y-2.5">
+                  <div className="font-black text-amber-900 dark:text-amber-300">
+                    {isAr ? `✓ تم التحقق من سلامة النسخة (${pendingRestore.filename})` : `✓ Backup Integrity Verified (${pendingRestore.filename})`}
+                  </div>
+                  <div className="text-[11px] text-slate-600 dark:text-slate-300 font-bold">
+                    {isAr
+                      ? `المحتوى: ${pendingRestore.summary?.invoices || 0} فاتورة • ${pendingRestore.summary?.products || 0} صنف • ${pendingRestore.summary?.customers || 0} عميل. سيتم أخذ نسخة أمان تلقائية لبياناتك الحالية قبل الاستعادة.`
+                      : `Contains: ${pendingRestore.summary?.invoices || 0} invoices, ${pendingRestore.summary?.products || 0} products, ${pendingRestore.summary?.customers || 0} customers.`}
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      disabled={restoring}
+                      onClick={handleConfirmVerifiedRestore}
+                      className="px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black"
+                    >
+                      {restoring ? (isAr ? 'جاري الاستعادة...' : 'Restoring...') : isAr ? 'تأكيد الاستعادة الآمنة الآن' : 'Confirm Safe Restore'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPendingRestore(null)}
+                      className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold"
+                    >
+                      {isAr ? 'إلغاء' : 'Cancel'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {autoBackups?.length > 0 && (
+                <div className="pt-2 border-t border-emerald-200/70 dark:border-emerald-900 space-y-1.5">
+                  <div className="text-[11px] font-black text-slate-600 dark:text-slate-300">
+                    {isAr ? `النسخ التلقائية المحفوظة محلياً (${autoBackups.length}):` : `Local Auto-Recovery Snapshots (${autoBackups.length}):`}
+                  </div>
+                  <div className="max-h-32 overflow-y-auto space-y-1">
+                    {autoBackups.slice(0, 5).map((b) => (
+                      <div key={b.id} className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white/80 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800 text-[11px]">
+                        <span className="font-mono text-slate-600 dark:text-slate-300 truncate">
+                          {new Date(b.createdAt).toLocaleString('en-GB')} ({b.trigger}) — {b.counts?.invoices || 0} inv
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPendingRestore({
+                              snapshot: b.payload,
+                              filename: `AutoBackup-${b.id}`,
+                              summary: b.counts,
+                            })
+                          }
+                          className="px-2 py-0.5 rounded bg-teal-50 dark:bg-teal-950 text-teal-700 dark:text-teal-300 font-bold shrink-0"
+                        >
+                          {isAr ? 'استعادة' : 'Restore'}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>
       </section>
+
+      {/* Discreet License & Master Control Entry */}
+      <div className="flex items-center justify-between px-4 py-3 rounded-2xl bg-slate-100/80 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 text-xs">
+        <span dir="ltr" className="font-mono text-slate-500">
+          Workspace ID: {ACTIVE_TENANT_ID}
+        </span>
+        <button
+          type="button"
+          onClick={() => setOwnerModalOpen(true)}
+          className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-bold text-[11px]"
+        >
+          {isAr ? 'إدارة الترخيص والتحديثات (المالك الرئيسي)' : 'License & Master Control'}
+        </button>
+      </div>
+
+      <OwnerControlModal
+        open={ownerModalOpen}
+        onClose={() => setOwnerModalOpen(false)}
+        securityConfig={securityConfig}
+        onUpdateSecurity={updateSecurityConfig}
+        users={users}
+        onResetUserPassword={changeUserPassword}
+        lang={lang}
+        showToast={showToast}
+      />
 
       {/* End of Settings Sections */}
     </div>

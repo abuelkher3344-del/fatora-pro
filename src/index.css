@@ -38,20 +38,20 @@
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
 }
 
-/* Barcode visual stripes helper */
+/* Barcode visual stripes helper (soft charcoal gray instead of harsh black) */
 .barcode-bars {
   background: repeating-linear-gradient(
     90deg,
-    #0f172a 0px,
-    #0f172a 2px,
+    #334155 0px,
+    #334155 2px,
     transparent 2px,
     transparent 4px,
-    #0f172a 4px,
-    #0f172a 5px,
+    #334155 4px,
+    #334155 5px,
     transparent 5px,
     transparent 8px,
-    #0f172a 8px,
-    #0f172a 11px,
+    #334155 8px,
+    #334155 11px,
     transparent 11px,
     transparent 13px
   );
@@ -79,7 +79,7 @@
   body,
   #root {
     background: #ffffff !important;
-    color: #0f172a !important;
+    color: #1e293b !important;
     margin: 0 !important;
     padding: 0 !important;
     width: 100% !important;
@@ -120,7 +120,7 @@
     opacity: 1 !important;
     margin: 0 auto !important;
     background: #ffffff !important;
-    color: #0f172a !important;
+    color: #1e293b !important;
     box-shadow: none !important;
     overflow: visible !important;
     page-break-inside: auto !important;

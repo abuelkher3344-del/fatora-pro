@@ -12,6 +12,7 @@ import {
   Receipt,
   FileText,
   Loader2,
+  Trash2,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import InvoiceDocumentView from './InvoiceDocumentView';
@@ -23,8 +24,8 @@ import {
   sendEscPosToHardware,
   triggerSystemPrint,
 } from '../utils/escpos';
-import { buildWhatsAppInvoiceUrl } from '../utils/exportUtils';
 import { shareOrDownloadInvoiceImage } from '../utils/invoiceImageExport';
+import { downloadInvoicePdf, sendInvoicePdfViaWhatsApp } from '../utils/invoicePdfExport';
 
 const PAPER_SIZES = [
   { id: '80mm', ar: 'حراري 80mm (كاشير قياسي)', en: 'Thermal 80mm' },
@@ -44,11 +45,14 @@ export default function PrinterStudio() {
     setSelectedPrintInvoiceId,
     hardwarePrinter,
     setHardwarePrinter,
+    deleteInvoice,
     showToast,
   } = useApp();
 
   const [connecting, setConnecting] = useState(false);
   const [exportingImg, setExportingImg] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
+  const [sendingWa, setSendingWa] = useState(false);
   const [latestQrDataUrl, setLatestQrDataUrl] = useState('');
   const handleQrReady = useCallback((url) => setLatestQrDataUrl(url), []);
 
@@ -171,6 +175,60 @@ export default function PrinterStudio() {
     }
   };
 
+  const handleSavePdf = async () => {
+    if (!activeInvoice || exportingPdf) return;
+    setExportingPdf(true);
+    try {
+      const res = await downloadInvoicePdf({
+        invoice: activeInvoice,
+        company,
+        printerSettings,
+        qrDataUrl: latestQrDataUrl,
+        lang,
+      });
+      if (res.ok) {
+        showToast(lang === 'ar' ? `تم حفظ ملف PDF بنجاح: ${res.filename}` : `PDF saved: ${res.filename}`);
+      }
+    } finally {
+      setExportingPdf(false);
+    }
+  };
+
+  const handleSendWhatsAppPdf = async () => {
+    if (!activeInvoice || sendingWa) return;
+    setSendingWa(true);
+    try {
+      const res = await sendInvoicePdfViaWhatsApp({
+        invoice: activeInvoice,
+        company,
+        printerSettings,
+        qrDataUrl: latestQrDataUrl,
+        lang,
+      });
+      if (res.ok && res.mode === 'whatsapp_pdf') {
+        showToast(
+          lang === 'ar'
+            ? `تم تحميل الفاتورة (${res.filename}) وفتح واتساب العميل (${res.phone || 'اختر جهة الاتصال'}) — أرفق الملف مباشرة!`
+            : `PDF (${res.filename}) downloaded & WhatsApp opened (${res.phone || 'select contact'}) — attach directly!`,
+          'success'
+        );
+      }
+    } finally {
+      setSendingWa(false);
+    }
+  };
+
+  const handleDeleteCurrentInvoice = async () => {
+    if (!activeInvoice || activeInvoice.isPreviewOnly) return;
+    const confirmed = window.confirm(
+      lang === 'ar'
+        ? `تأكيد حذف الفاتورة #${activeInvoice.number}؟\nسيتم أخذ نسخة أمان تلقائية وإرجاع المخزون وتحديث رصيد العميل وتسجيل العملية في سجل الرقابة.`
+        : `Confirm deleting Invoice #${activeInvoice.number}? Stock and customer balance will be reversed automatically.`
+    );
+    if (!confirmed) return;
+    await deleteInvoice(activeInvoice.id, 'حذف من شاشة المعاينة والطباعة');
+  };
+
   return (
     <div className="space-y-6 animate-slide-up print-container">
       {/* Header */}
@@ -210,10 +268,11 @@ export default function PrinterStudio() {
 
           <button
             type="button"
-            onClick={() => handlePrintWithSize('A4', true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs shadow-sm transition"
+            disabled={exportingPdf}
+            onClick={handleSavePdf}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white font-extrabold text-xs shadow-sm transition"
           >
-            <FileDown className="w-4 h-4" />
+            {exportingPdf ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileDown className="w-4 h-4" />}
             <span>{lang === 'ar' ? 'حفظ ملف PDF' : 'Save PDF'}</span>
           </button>
 
@@ -228,15 +287,26 @@ export default function PrinterStudio() {
           </button>
 
           {activeInvoice && (
-            <a
-              href={buildWhatsAppInvoiceUrl(activeInvoice, company, lang)}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow-sm transition"
+            <button
+              type="button"
+              disabled={sendingWa}
+              onClick={handleSendWhatsAppPdf}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-extrabold text-xs shadow-sm transition"
             >
-              <Share2 className="w-4 h-4" />
-              <span>{lang === 'ar' ? 'واتساب' : 'WhatsApp'}</span>
-            </a>
+              {sendingWa ? <Loader2 className="w-4 h-4 animate-spin" /> : <Share2 className="w-4 h-4" />}
+              <span>{lang === 'ar' ? 'واتساب PDF للعميل' : 'WhatsApp PDF'}</span>
+            </button>
+          )}
+
+          {activeInvoice && !activeInvoice.isPreviewOnly && (
+            <button
+              type="button"
+              onClick={handleDeleteCurrentInvoice}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 font-extrabold text-xs transition"
+            >
+              <Trash2 className="w-4 h-4" />
+              <span>{lang === 'ar' ? 'حذف الفاتورة' : 'Delete'}</span>
+            </button>
           )}
         </div>
       </div>
@@ -354,8 +424,8 @@ export default function PrinterStudio() {
                 </label>
                 <input
                   type="range"
-                  min={10}
-                  max={17}
+                  min={13}
+                  max={22}
                   value={printerSettings.fontSize}
                   onChange={(e) => updatePrinter({ fontSize: Number(e.target.value) })}
                   className="w-full accent-teal-600 mt-1"

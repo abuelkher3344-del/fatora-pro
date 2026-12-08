@@ -20,6 +20,9 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { formatMoney } from '../utils/exportUtils';
+import DecimalInput from './DecimalInput';
+import { calculateInvoiceTotals, getProductInvoiceUnitPrice } from '../utils/invoiceMath';
+import { parseDecimal } from '../utils/numberInput';
 
 export default function POSTerminal() {
   const {
@@ -45,7 +48,8 @@ export default function POSTerminal() {
   const [quickItemName, setQuickItemName] = useState('');
   const [quickItemPrice, setQuickItemPrice] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('cash');
-  const [invoiceDiscount, setInvoiceDiscount] = useState(0);
+  const [invoiceDiscount, setInvoiceDiscount] = useState('');
+  const [isCheckingOut, setIsCheckingOut] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [scannerStatus, setScannerStatus] = useState('');
 
@@ -72,8 +76,11 @@ export default function POSTerminal() {
     });
   }, [products, query, category]);
 
+  const vatRate = Number(company.defaultVatRate ?? 15);
+
   const addToCart = useCallback(
     (product) => {
+      const unitPriceExclTax = getProductInvoiceUnitPrice(product, vatRate);
       setCart((prev) => {
         const exists = prev.find((i) => i.productId === product.id);
         if (exists) {
@@ -85,14 +92,16 @@ export default function POSTerminal() {
             productId: product.id,
             nameAr: product.nameAr,
             nameEn: product.nameEn,
-            price: product.price,
+            price: unitPriceExclTax,
+            priceIncludesTax: Boolean(product.priceIncludesTax),
+            priceInclusive: product.priceInclusive || 0,
             qty: 1,
             discount: 0,
           },
         ];
       });
     },
-    []
+    [vatRate]
   );
 
   const updateQty = (productId, delta) => {
@@ -115,12 +124,23 @@ export default function POSTerminal() {
     }
   };
 
-  // Totals
-  const vatRate = Number(company.defaultVatRate ?? 15);
-  const rawSubtotal = cart.reduce((s, i) => s + i.qty * i.price - (i.discount || 0), 0);
-  const netBeforeVat = Math.max(0, rawSubtotal - Number(invoiceDiscount || 0));
-  const vatAmount = Number(((netBeforeVat * vatRate) / 100).toFixed(2));
-  const grandTotal = Number((netBeforeVat + vatAmount).toFixed(2));
+  // Centralized Totals
+  const totals = useMemo(
+    () =>
+      calculateInvoiceTotals({
+        items: cart,
+        discountTotal: parseDecimal(invoiceDiscount, 0),
+        vatRate,
+        paymentMethod,
+        paidAmount: 0,
+        type: 'simplified_invoice',
+      }),
+    [cart, invoiceDiscount, vatRate, paymentMethod]
+  );
+  const rawSubtotal = totals.rawSubtotal;
+  const netBeforeVat = totals.subtotal;
+  const vatAmount = totals.vatAmount;
+  const grandTotal = totals.total;
 
   const handleSelectCustomer = (custId) => {
     setSelectedCustomerId(custId);
@@ -137,13 +157,14 @@ export default function POSTerminal() {
   const handleAddQuickItem = (e) => {
     e.preventDefault();
     const name = quickItemName.trim();
-    const price = Number(quickItemPrice || 0);
+    const price = parseDecimal(quickItemPrice, 0);
     if (!name || price <= 0) return;
     addToCart({
       id: `quick-${Date.now()}`,
       nameAr: name,
       nameEn: name,
       price,
+      priceIncludesTax: false,
     });
     setQuickItemName('');
     setQuickItemPrice('');
@@ -151,10 +172,13 @@ export default function POSTerminal() {
 
   const handleCheckout = useCallback(
     async (goPrint = true) => {
+      if (isCheckingOut) return;
       if (cart.length === 0) {
         showToast(lang === 'ar' ? 'السلة فارغة — أضف منتجات أولاً' : 'Cart is empty', 'error');
         return;
       }
+      setIsCheckingOut(true);
+      try {
       const selectedCust = customers.find((c) => c.id === selectedCustomerId);
       const finalName = customerName.trim() || selectedCust?.name || (lang === 'ar' ? 'عميل نقدي' : 'Walk-in');
       const finalPhone = customerPhone.trim() || selectedCust?.phone || '';
@@ -201,19 +225,23 @@ export default function POSTerminal() {
         paidAmount: paymentMethod === 'credit' ? 0 : grandTotal,
         currency: company.defaultCurrency || 'SAR',
         vatRate,
-        discountTotal: Number(invoiceDiscount || 0),
+        discountTotal: parseDecimal(invoiceDiscount, 0),
         items: cart,
         notes: lang === 'ar' ? 'مبيعات نقطة البيع السريعة (POS)' : 'Quick POS Sale',
       });
+      if (!inv) return;
       setCart([]);
-      setInvoiceDiscount(0);
+      setInvoiceDiscount('');
       setCustomerName('');
       setCustomerPhone('');
       setSelectedCustomerId('c-walkin');
       showToast(`${lang === 'ar' ? 'تم إصدار الإيصال الضريبي:' : 'Issued POS Receipt:'} ${inv.number}`);
       if (goPrint) openInPrintStudio(inv.id);
+      } finally {
+        setIsCheckingOut(false);
+      }
     },
-    [cart, customers, selectedCustomerId, customerName, customerPhone, getNextPartyCode, saveParty, createInvoice, activeBranchId, paymentMethod, grandTotal, company.defaultCurrency, vatRate, invoiceDiscount, lang, showToast, openInPrintStudio]
+    [isCheckingOut, cart, customers, selectedCustomerId, customerName, customerPhone, getNextPartyCode, saveParty, createInvoice, activeBranchId, paymentMethod, grandTotal, company.defaultCurrency, vatRate, invoiceDiscount, lang, showToast, openInPrintStudio]
   );
 
   // Desktop Keyboard Shortcuts (F2 Search/Barcode, F4 Checkout, F8 Clear)
@@ -379,14 +407,13 @@ export default function POSTerminal() {
               placeholder={lang === 'ar' ? 'إضافة بند/خدمة سريعة مباشرة للسلة...' : 'Quick add custom item/service to cart...'}
               className="flex-1 min-w-[160px] px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold"
             />
-            <input
-              type="number"
-              min="0.01"
-              step="0.01"
+            <DecimalInput
+              min={0}
+              decimals={4}
               value={quickItemPrice}
-              onChange={(e) => setQuickItemPrice(e.target.value)}
+              onChange={(val) => setQuickItemPrice(val)}
               placeholder={lang === 'ar' ? 'السعر' : 'Price'}
-              className="w-24 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-center"
+              className="w-24 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-center font-mono"
             />
             <button
               type="submit"
@@ -447,9 +474,16 @@ export default function POSTerminal() {
                       </h3>
                     </div>
                     <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800">
-                      <span className="font-black text-sm text-teal-700 dark:text-teal-400 tabular-nums">
-                        {formatMoney(prod.price, company.defaultCurrency, lang)}
-                      </span>
+                      <div>
+                        <span className="font-black text-sm text-teal-700 dark:text-teal-400 tabular-nums block">
+                          {formatMoney(prod.priceIncludesTax ? (prod.priceInclusive ?? prod.price) : prod.price, company.defaultCurrency, lang)}
+                        </span>
+                        {prod.priceIncludesTax && (
+                          <span className="text-[9px] font-bold text-slate-400">
+                            {lang === 'ar' ? 'شامل الضريبة' : 'Incl. VAT'}
+                          </span>
+                        )}
+                      </div>
                       <span className="w-7 h-7 rounded-xl bg-teal-600 text-white flex items-center justify-center">
                         <Plus className="w-4 h-4" />
                       </span>
@@ -566,12 +600,13 @@ export default function POSTerminal() {
           <div className="space-y-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-bold text-slate-500">{lang === 'ar' ? 'خصم إضافي:' : 'Discount:'}</span>
-              <input
-                type="number"
+              <DecimalInput
                 min={0}
+                decimals={2}
+                placeholder="0.00"
                 value={invoiceDiscount}
-                onChange={(e) => setInvoiceDiscount(Math.max(0, Number(e.target.value)))}
-                className="w-24 px-2.5 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-end"
+                onChange={(val) => setInvoiceDiscount(val)}
+                className="w-24 px-2.5 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-end font-mono"
               />
             </div>
 

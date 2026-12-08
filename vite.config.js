@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
-  base: '/fatora-pro/',
+  base: process.env.VITE_BASE || '/fatora-pro/',
   plugins: [
     react(),
     VitePWA({

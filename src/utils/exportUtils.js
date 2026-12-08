@@ -67,22 +67,32 @@ export function computeItemPaidAmount(item, lineTotal, invoice) {
 }
 
 /**
- * Normalizes phone numbers for WhatsApp wa.me links, auto-adding Saudi code 966 for local 05xxxxxxxx / 5xxxxxxxx numbers.
+ * Normalizes phone numbers for WhatsApp wa.me links:
+ * - Converts Arabic-Indic & Persian numerals to Western digits
+ * - Strips spaces, dashes, parentheses, and leading '+' or '00'
+ * - Auto-formats Saudi local mobile (05xxxxxxxx / 5xxxxxxxx -> 9665xxxxxxxx)
+ * - Auto-formats Egyptian local mobile (01xxxxxxxxx -> 201xxxxxxxxx)
+ * - Preserves any valid international number with country code
  */
-export function normalizeWhatsAppPhone(rawPhone) {
+export function normalizeWhatsAppPhone(rawPhone, defaultCountryCode = '966') {
   if (!rawPhone) return '';
-  // Convert any Arabic-Indic numerals to Western digits first
-  const western = String(rawPhone).replace(/[٠-٩]/g, (ch) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(ch)));
+  const western = String(rawPhone)
+    .replace(/[٠-٩]/g, (ch) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(ch)))
+    .replace(/[۰-۹]/g, (ch) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(ch)));
   let digits = western.replace(/[^\d]/g, '');
   if (!digits) return '';
   if (digits.startsWith('00')) digits = digits.slice(2);
-  // Local Saudi mobile (05xxxxxxxx -> 9665xxxxxxxx)
+  // Saudi local mobile (05xxxxxxxx -> 9665xxxxxxxx)
   if (digits.length === 10 && digits.startsWith('05')) {
-    return `966${digits.slice(1)}`;
+    return `${defaultCountryCode === '971' ? '971' : '966'}${digits.slice(1)}`;
   }
   // 9-digit Saudi mobile without leading zero (5xxxxxxxx -> 9665xxxxxxxx)
   if (digits.length === 9 && digits.startsWith('5')) {
-    return `966${digits}`;
+    return `${defaultCountryCode === '971' ? '971' : '966'}${digits}`;
+  }
+  // Egyptian local mobile (01xxxxxxxxx -> 201xxxxxxxxx)
+  if (digits.length === 11 && digits.startsWith('01')) {
+    return `20${digits.slice(1)}`;
   }
   return digits;
 }

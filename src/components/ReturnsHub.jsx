@@ -13,7 +13,8 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { DOC_TYPES, INVOICE_STATUS } from '../i18n/translations';
-import { formatMoney, buildWhatsAppInvoiceUrl } from '../utils/exportUtils';
+import { formatMoney } from '../utils/exportUtils';
+import { sendInvoicePdfViaWhatsApp } from '../utils/invoicePdfExport';
 
 export default function ReturnsHub() {
   const {
@@ -357,15 +358,14 @@ export default function ReturnsHub() {
                           <Printer className="w-3.5 h-3.5" />
                           <span>{isAr ? 'طباعة' : 'Print'}</span>
                         </button>
-                        <a
-                          href={buildWhatsAppInvoiceUrl(cn, company, lang)}
-                          target="_blank"
-                          rel="noreferrer"
+                        <button
+                          type="button"
+                          onClick={() => sendInvoicePdfViaWhatsApp({ invoice: cn, company, lang })}
                           className="p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300"
-                          title="WhatsApp"
+                          title={isAr ? 'إرسال إشعار الدائن PDF عبر واتساب' : 'Send Credit Note PDF via WhatsApp'}
                         >
                           <Share2 className="w-4 h-4" />
-                        </a>
+                        </button>
                       </div>
                     </td>
                   </tr>

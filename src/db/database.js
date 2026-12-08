@@ -1,6 +1,8 @@
 import Dexie from 'dexie';
+import { ACTIVE_TENANT_ID, getTenantDbName, tenantKey } from '../utils/tenantManager';
+import { DEFAULT_SECURITY_CONFIG, hashPassword } from '../utils/securityLicense';
 
-export const db = new Dexie('FatoraProEnterpriseDB');
+export const db = new Dexie(getTenantDbName(ACTIVE_TENANT_ID));
 
 db.version(1).stores({
   invoices: 'id, number, type, status, branchId, customerId, date, dueDate, paymentMethod, updatedAt',
@@ -16,11 +18,28 @@ db.version(1).stores({
   kvStore: 'key, updatedAt',
 });
 
-export const COMPANY_LS_KEY = 'fp_company_profile_v2';
-export const PRINTER_LS_KEY = 'fp_printer_settings_v2';
-export const CLEAN_MIGRATION_KEY = 'fp_clean_slate_v2';
+db.version(2).stores({
+  invoices: 'id, number, type, status, branchId, customerId, date, dueDate, paymentMethod, updatedAt',
+  products: 'id, sku, barcode, nameAr, nameEn, category, updatedAt',
+  customers: 'id, name, phone, vatNumber, updatedAt',
+  suppliers: 'id, name, phone, vatNumber, updatedAt',
+  expenses: 'id, date, supplierName, category, branchId, updatedAt',
+  vouchers: 'id, type, partyType, partyId, date, updatedAt',
+  branches: 'id, nameAr, isMain, updatedAt',
+  stockTransfers: 'id, date, fromBranchId, toBranchId, productId',
+  users: 'id, email, role, branchId, active',
+  auditLogs: '++id, timestamp, userId, action, entity',
+  kvStore: 'key, updatedAt',
+  syncQueue: '++id, status, createdAt, operation, entityId',
+  autoBackups: '++id, createdAt, trigger',
+});
 
-// Clean default company profile — zero fake hardcoded business names!
+export const COMPANY_LS_KEY = tenantKey('fp_company_profile_v2');
+export const PRINTER_LS_KEY = tenantKey('fp_printer_settings_v2');
+export const CLEAN_MIGRATION_KEY = tenantKey('fp_clean_slate_v2');
+export const INVOICE_DRAFT_LS_KEY = tenantKey('fp_invoice_auto_draft_v1');
+
+// Clean default company profile — 100% White-Label, zero hardcoded business names
 export const DEFAULT_COMPANY = {
   nameAr: '',
   nameEn: '',
@@ -45,7 +64,7 @@ export const DEFAULT_COMPANY = {
 export const DEFAULT_PRINTER = {
   paperSize: 'A4', // A4 | A5 | 80mm | 58mm
   connectionMode: 'system', // system | bluetooth | usb
-  fontSize: 13,
+  fontSize: 16, // Enlarged comfortable default font size
   showLogo: true,
   showBarcode: true,
   showQR: true,
@@ -59,7 +78,7 @@ export const DEFAULT_PRINTER = {
 };
 
 export const DEFAULT_SYNC = {
-  syncCode: `FATORA-${Math.random().toString(36).slice(2, 6).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`,
+  syncCode: `FP-${ACTIVE_TENANT_ID.slice(-4)}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`,
   provider: 'local_channel',
   cloudUrl: '',
   cloudKey: '',
@@ -87,7 +106,12 @@ export function readPrinterFromLocalStorage() {
   try {
     const raw = localStorage.getItem(PRINTER_LS_KEY);
     if (!raw) return null;
-    return { ...DEFAULT_PRINTER, ...JSON.parse(raw) };
+    const parsed = JSON.parse(raw);
+    // Smoothly upgrade legacy tiny fontSize (< 16) to comfortable 16
+    if (!parsed.fontSize || Number(parsed.fontSize) < 16) {
+      parsed.fontSize = 16;
+    }
+    return { ...DEFAULT_PRINTER, ...parsed };
   } catch {
     return null;
   }
@@ -100,13 +124,11 @@ export function savePrinterToLocalStorage(printerObj) {
 }
 
 /**
- * Initializes a 100% Clean Slate database for real business use.
- * Zero fake companies, zero dummy invoices, zero fake products or demo customers.
+ * Initializes a 100% Clean Slate, tenant-isolated database for real business use.
  */
 export async function initCleanDatabase() {
   const nowIso = new Date().toISOString();
 
-  // If upgrading from older v1 demo-seeded DB (never customized by user), wipe fake demo rows cleanly once
   if (!localStorage.getItem(CLEAN_MIGRATION_KEY)) {
     const existingComp = (await db.kvStore.get('company'))?.value;
     if (existingComp?.nameAr === 'شركة آفاق التجارة المتقدمة المحدودة') {
@@ -131,14 +153,26 @@ export async function initCleanDatabase() {
 
   const userCount = await db.users.count();
   if (userCount === 0) {
+    const defaultHash = await hashPassword('1234', ACTIVE_TENANT_ID);
     await db.users.put({
       id: 'u-admin',
       name: 'المدير العام',
       email: '',
       role: 'admin',
       branchId: 'br-main',
+      passwordHash: defaultHash,
       active: true,
+      updatedAt: nowIso,
     });
+  } else {
+    // Ensure existing users without passwordHash get a hash derived from their pin or default '1234'
+    const existingUsers = await db.users.toArray();
+    for (const u of existingUsers) {
+      if (!u.passwordHash) {
+        const h = await hashPassword(u.pin || '1234', ACTIVE_TENANT_ID);
+        await db.users.update(u.id, { passwordHash: h });
+      }
+    }
   }
 
   const custCount = await db.customers.count();
@@ -157,7 +191,6 @@ export async function initCleanDatabase() {
     });
   }
 
-  // Ensure kvStore syncs with localStorage company & printer settings
   const lsComp = readCompanyFromLocalStorage();
   const dbComp = (await db.kvStore.get('company'))?.value;
   if (lsComp) {
@@ -180,11 +213,19 @@ export async function initCleanDatabase() {
   if (!dbSync) {
     await db.kvStore.put({ key: 'sync', value: DEFAULT_SYNC, updatedAt: nowIso });
   }
+
+  const dbSecurity = await db.kvStore.get('security');
+  if (!dbSecurity) {
+    await db.kvStore.put({
+      key: 'security',
+      value: { ...DEFAULT_SECURITY_CONFIG, tenantId: ACTIVE_TENANT_ID },
+      updatedAt: nowIso,
+    });
+  }
 }
 
 /**
- * Wipes all transactional records back to a clean slate.
- * Optionally preserves the user's configured Company Identity unless resetCompany=true.
+ * Wipes transactional records back to a clean slate while preserving security/license config.
  */
 export async function clearAllBusinessData(resetCompany = false) {
   const nowIso = new Date().toISOString();
@@ -197,8 +238,8 @@ export async function clearAllBusinessData(resetCompany = false) {
     db.vouchers.clear(),
     db.branches.clear(),
     db.stockTransfers.clear(),
-    db.users.clear(),
     db.auditLogs.clear(),
+    db.syncQueue.clear(),
   ]);
 
   await db.branches.put({
@@ -210,15 +251,6 @@ export async function clearAllBusinessData(resetCompany = false) {
     phone: '',
     isMain: true,
     updatedAt: nowIso,
-  });
-
-  await db.users.put({
-    id: 'u-admin',
-    name: 'المدير العام',
-    email: '',
-    role: 'admin',
-    branchId: 'br-main',
-    active: true,
   });
 
   await db.customers.put({
@@ -253,27 +285,21 @@ export async function loadOptionalDemoData() {
     { id: 'br-2', nameAr: 'الفرع الثاني (معاينة)', nameEn: 'Branch 2 (Demo)', city: 'جدة', address: 'شارع التحلية', phone: '012-000-0000', isMain: false, updatedAt: daysAgo(5) },
   ]);
 
-  await db.users.bulkPut([
-    { id: 'u-admin', name: 'المدير العام', email: 'admin@example.com', role: 'admin', branchId: 'br-main', active: true },
-    { id: 'u-acc', name: 'المحاسب المالي', email: 'accountant@example.com', role: 'accountant', branchId: 'br-main', active: true },
-    { id: 'u-cashier', name: 'كاشير الفرع', email: 'cashier@example.com', role: 'cashier', branchId: 'br-main', active: true },
-  ]);
-
   await db.products.bulkPut([
-    { id: 'demo-p1', sku: 'PRD-101', barcode: '6281000001012', nameAr: 'منتج تجريبي 1 — جهاز نقطة بيع', nameEn: 'Demo Item 1 — POS Device', category: 'أجهزة', unit: 'جهاز', price: 420, cost: 260, wholesalePrice: 380, taxRate: 15, minStock: 5, location: 'رف A-01', notes: '', stockByBranch: { 'br-main': 18, 'br-2': 8 }, updatedAt: daysAgo(3) },
-    { id: 'demo-p2', sku: 'PRD-102', barcode: '6281000001029', nameAr: 'منتج تجريبي 2 — قارئ باركود', nameEn: 'Demo Item 2 — Barcode Scanner', category: 'أجهزة', unit: 'حبة', price: 245, cost: 140, wholesalePrice: 215, taxRate: 15, minStock: 5, location: 'رف A-02', notes: '', stockByBranch: { 'br-main': 24, 'br-2': 12 }, updatedAt: daysAgo(2) },
-    { id: 'demo-p3', sku: 'PRD-103', barcode: '6281000001036', nameAr: 'منتج تجريبي 3 — رولات ورق حراري', nameEn: 'Demo Item 3 — Thermal Paper Box', category: 'مستلزمات', unit: 'كرتون', price: 135, cost: 80, wholesalePrice: 115, taxRate: 15, minStock: 10, location: 'رف B-04', notes: '', stockByBranch: { 'br-main': 5, 'br-2': 15 }, updatedAt: daysAgo(1) },
-    { id: 'demo-p4', sku: 'SRV-104', barcode: '6281000001043', nameAr: 'خدمة تجريبية — تركيب وإعداد', nameEn: 'Demo Service — Setup & Training', category: 'خدمات', unit: 'خدمة', price: 650, cost: 150, wholesalePrice: 550, taxRate: 15, minStock: 0, location: '', notes: '', stockByBranch: { 'br-main': 999, 'br-2': 999 }, updatedAt: daysAgo(4) },
+    { id: 'demo-p1', sku: 'PRD-101', barcode: '6281000001012', nameAr: 'منتج تجريبي 1 — جهاز نقطة بيع', nameEn: 'Demo Item 1 — POS Device', category: 'أجهزة', unit: 'جهاز', price: 420, priceIncludesTax: false, priceInclusive: 483, cost: 260, wholesalePrice: 380, taxRate: 15, minStock: 5, location: 'رف A-01', notes: '', stockByBranch: { 'br-main': 18, 'br-2': 8 }, updatedAt: daysAgo(3) },
+    { id: 'demo-p2', sku: 'PRD-102', barcode: '6281000001029', nameAr: 'منتج تجريبي 2 — قارئ باركود', nameEn: 'Demo Item 2 — Barcode Scanner', category: 'أجهزة', unit: 'حبة', price: 245, priceIncludesTax: false, priceInclusive: 281.75, cost: 140, wholesalePrice: 215, taxRate: 15, minStock: 5, location: 'رف A-02', notes: '', stockByBranch: { 'br-main': 24, 'br-2': 12 }, updatedAt: daysAgo(2) },
+    { id: 'demo-p3', sku: 'PRD-103', barcode: '6281000001036', nameAr: 'منتج تجريبي 3 — رولات ورق حراري', nameEn: 'Demo Item 3 — Thermal Paper Box', category: 'مستلزمات', unit: 'كرتون', price: 135, priceIncludesTax: false, priceInclusive: 155.25, cost: 80, wholesalePrice: 115, taxRate: 15, minStock: 10, location: 'رف B-04', notes: '', stockByBranch: { 'br-main': 5, 'br-2': 15 }, updatedAt: daysAgo(1) },
+    { id: 'demo-p4', sku: 'SRV-104', barcode: '6281000001043', nameAr: 'باقة شاملة الضريبة (3000 ر.س شامل)', nameEn: 'Tax-Inclusive Package (3000 SAR)', category: 'خدمات', unit: 'باقة', price: 2608.6957, priceIncludesTax: true, priceInclusive: 3000, cost: 1500, wholesalePrice: 0, taxRate: 15, minStock: 0, location: '', notes: '', stockByBranch: { 'br-main': 999, 'br-2': 999 }, updatedAt: daysAgo(4) },
   ]);
 
   await db.customers.bulkPut([
     { id: 'c-walkin', code: 'CUST-0000', name: 'عميل نقدي', phone: '', email: '', vatNumber: '', address: '', postalCode: '', balance: 0, updatedAt: daysAgo(10) },
-    { id: 'demo-c1', code: 'CUST-0001', name: 'عميل تجريبي — مؤسسة النور', phone: '+966501112233', email: 'client1@example.com', vatNumber: '310000000100003', address: 'الرياض، حي العليا، طريق الملك فهد', postalCode: '12214', balance: 1150, updatedAt: daysAgo(2) },
-    { id: 'demo-c2', code: 'CUST-0002', name: 'عميل تجريبي — متجر الأفق', phone: '+966554443322', email: 'client2@example.com', vatNumber: '310000000200003', address: 'جدة، حي الروضة، شارع الأمير سلطان', postalCode: '23435', balance: 0, updatedAt: daysAgo(1) },
+    { id: 'demo-c1', code: 'CUST-0001', name: 'عميل تجريبي — مؤسسة النور', phone: '0501112233', email: 'client1@example.com', vatNumber: '310000000100003', address: 'الرياض، حي العليا، طريق الملك فهد', postalCode: '12214', balance: 1150, updatedAt: daysAgo(2) },
+    { id: 'demo-c2', code: 'CUST-0002', name: 'عميل تجريبي — متجر الأفق', phone: '0554443322', email: 'client2@example.com', vatNumber: '310000000200003', address: 'جدة، حي الروضة، شارع الأمير سلطان', postalCode: '23435', balance: 0, updatedAt: daysAgo(1) },
   ]);
 
   await db.suppliers.bulkPut([
-    { id: 'demo-s1', code: 'SUP-0001', name: 'مورد تجريبي — التوريدات السريعة', phone: '+966110000000', email: 'vendor@example.com', vatNumber: '300000000100003', address: 'الدمام، المنطقة الصناعية', postalCode: '32211', balance: 0, updatedAt: daysAgo(5) },
+    { id: 'demo-s1', code: 'SUP-0001', name: 'مورد تجريبي — التوريدات السريعة', phone: '0110000000', email: 'vendor@example.com', vatNumber: '300000000100003', address: 'الدمام، المنطقة الصناعية', postalCode: '32211', balance: 0, updatedAt: daysAgo(5) },
   ]);
 
   await db.invoices.bulkPut([
@@ -285,8 +311,10 @@ export async function loadOptionalDemoData() {
       branchId: 'br-main',
       customerId: 'demo-c2',
       customerName: 'عميل تجريبي — متجر الأفق',
-      customerPhone: '+966554443322',
+      customerPhone: '0554443322',
       customerVat: '310000000200003',
+      customerAddress: 'جدة، حي الروضة، شارع الأمير سلطان',
+      customerPostalCode: '23435',
       date: daysAgo(1),
       dueDate: daysAgo(1),
       currency: 'SAR',
@@ -304,34 +332,6 @@ export async function loadOptionalDemoData() {
         { productId: 'demo-p2', nameAr: 'منتج تجريبي 2 — قارئ باركود', nameEn: 'Demo Item 2 — Barcode Scanner', qty: 1, price: 245, discount: 0 },
       ],
       updatedAt: daysAgo(1),
-    },
-    {
-      id: 'demo-inv-2',
-      number: 'QT-2026-1002',
-      type: 'quotation',
-      status: 'draft',
-      branchId: 'br-main',
-      customerId: 'demo-c1',
-      customerName: 'عميل تجريبي — مؤسسة النور',
-      customerPhone: '+966501112233',
-      customerVat: '310000000100003',
-      date: daysAgo(0),
-      dueDate: daysAhead(14),
-      currency: 'SAR',
-      vatRate: 15,
-      paymentMethod: 'transfer',
-      discountTotal: 0,
-      subtotal: 1000,
-      vatAmount: 150,
-      total: 1150,
-      paidAmount: 0,
-      createdBy: 'المدير العام',
-      notes: 'عرض سعر تجريبي قابل للتحويل لفاتورة ضريبية',
-      items: [
-        { productId: 'demo-p4', nameAr: 'خدمة تجريبية — تركيب وإعداد', nameEn: 'Demo Service — Setup', qty: 1, price: 650, discount: 0 },
-        { productId: 'demo-p3', nameAr: 'منتج تجريبي 3 — رولات ورق حراري', nameEn: 'Demo Paper Box', qty: 2, price: 175, discount: 0 },
-      ],
-      updatedAt: daysAgo(0),
     },
   ]);
 

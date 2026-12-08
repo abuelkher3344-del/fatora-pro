@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   db,
   initCleanDatabase,
@@ -14,7 +14,24 @@ import {
 } from '../db/database';
 import { UI_TEXT, ROLES, DOC_TYPES } from '../i18n/translations';
 import { DEFAULT_GEMINI_MODEL } from '../services/geminiService';
-import { pushAndPullCloudSync, mergeSnapshotIntoDB } from '../services/syncEngine';
+import {
+  pushAndPullCloudSync,
+  mergeSnapshotIntoDB,
+  enqueueSyncOperation,
+  getPendingSyncCount,
+} from '../services/syncEngine';
+import {
+  createLocalAutoBackup,
+  listLocalAutoBackups,
+  downloadBackupNow,
+} from '../services/backupService';
+import { calculateInvoiceTotals } from '../utils/invoiceMath';
+import {
+  DEFAULT_SECURITY_CONFIG,
+  verifyPassword,
+  hashPassword,
+} from '../utils/securityLicense';
+import { ACTIVE_TENANT_ID, tenantKey } from '../utils/tenantManager';
 
 const AppContext = createContext(null);
 
@@ -43,10 +60,24 @@ export function AppProvider({ children }) {
   const [company, setCompany] = useState(() => readCompanyFromLocalStorage() || DEFAULT_COMPANY);
   const [printerSettings, setPrinterSettings] = useState(() => readPrinterFromLocalStorage() || DEFAULT_PRINTER);
   const [syncSettings, setSyncSettings] = useState(DEFAULT_SYNC);
+  const [securityConfig, setSecurityConfig] = useState(DEFAULT_SECURITY_CONFIG);
+  const [pendingSyncCount, setPendingSyncCount] = useState(0);
+  const [autoBackups, setAutoBackups] = useState([]);
+
+  // Session Auth State (smooth launch by default; optional password gate when requireLoginOnStart is enabled)
+  const SESSION_AUTH_KEY = tenantKey('fp_session_auth_user_v1');
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
 
   // Active RBAC User & Active Branch
-  const [activeUserId, setActiveUserId] = useState(() => localStorage.getItem('fp_active_user') || 'u-admin');
-  const [activeBranchId, setActiveBranchId] = useState(() => localStorage.getItem('fp_active_branch') || 'br-main');
+  const [activeUserId, setActiveUserId] = useState(() => {
+    try {
+      return sessionStorage.getItem(SESSION_AUTH_KEY) || localStorage.getItem(tenantKey('fp_active_user')) || 'u-admin';
+    } catch {
+      return 'u-admin';
+    }
+  });
+  const [activeBranchId, setActiveBranchId] = useState(() => localStorage.getItem(tenantKey('fp_active_branch')) || 'br-main');
+  const invoiceSubmitLockRef = useRef(false);
 
   // Gemini AI config
   const [apiKey, setApiKey] = useState(() => localStorage.getItem('fp_gemini_api_key') || '');
@@ -81,7 +112,7 @@ export function AppProvider({ children }) {
   }, [toast]);
 
   const reloadAllFromDB = useCallback(async () => {
-    const [invs, prods, custs, supps, exps, vouchs, brs, trs, usrs, logs, compRow, printRow, syncRow] = await Promise.all([
+    const [invs, prods, custs, supps, exps, vouchs, brs, trs, usrs, logs, compRow, printRow, syncRow, secRow, pendingCount, backups] = await Promise.all([
       db.invoices.orderBy('date').reverse().toArray(),
       db.products.toArray(),
       db.customers.toArray(),
@@ -91,10 +122,13 @@ export function AppProvider({ children }) {
       db.branches.toArray(),
       db.stockTransfers.orderBy('date').reverse().toArray(),
       db.users.toArray(),
-      db.auditLogs.orderBy('id').reverse().limit(150).toArray(),
+      db.auditLogs.orderBy('id').reverse().limit(250).toArray(),
       db.kvStore.get('company'),
       db.kvStore.get('printer'),
       db.kvStore.get('sync'),
+      db.kvStore.get('security'),
+      getPendingSyncCount(),
+      listLocalAutoBackups(),
     ]);
 
     setInvoices(invs);
@@ -107,6 +141,8 @@ export function AppProvider({ children }) {
     setStockTransfers(trs);
     setUsers(usrs);
     setAuditLogs(logs);
+    setPendingSyncCount(pendingCount);
+    setAutoBackups(backups);
     const lsComp = readCompanyFromLocalStorage();
     if (compRow?.value) {
       const mergedComp = { ...DEFAULT_COMPANY, ...compRow.value, ...(lsComp || {}) };
@@ -121,6 +157,7 @@ export function AppProvider({ children }) {
       setPrinterSettings(lsPrint);
     }
     if (syncRow?.value) setSyncSettings({ ...DEFAULT_SYNC, ...syncRow.value });
+    if (secRow?.value) setSecurityConfig({ ...DEFAULT_SECURITY_CONFIG, ...secRow.value });
   }, []);
 
   // Boot DB & detect QR Sync pairing parameters in URL
@@ -141,7 +178,16 @@ export function AppProvider({ children }) {
         await db.kvStore.put({ key: 'sync', value: updatedSync, updatedAt: new Date().toISOString() });
       }
       await reloadAllFromDB();
-      if (mounted) setReady(true);
+      const secRow = (await db.kvStore.get('security'))?.value;
+      const requireOnStart = Boolean(secRow?.requireLoginOnStart);
+      let hasSession = false;
+      try {
+        hasSession = Boolean(sessionStorage.getItem(SESSION_AUTH_KEY));
+      } catch {}
+      if (mounted) {
+        setIsAuthenticated(!requireOnStart || hasSession);
+        setReady(true);
+      }
     })();
     return () => {
       mounted = false;
@@ -161,12 +207,28 @@ export function AppProvider({ children }) {
   }, [theme]);
 
   useEffect(() => {
-    localStorage.setItem('fp_active_user', activeUserId);
+    localStorage.setItem(tenantKey('fp_active_user'), activeUserId);
   }, [activeUserId]);
 
   useEffect(() => {
-    localStorage.setItem('fp_active_branch', activeBranchId);
+    localStorage.setItem(tenantKey('fp_active_branch'), activeBranchId);
   }, [activeBranchId]);
+
+  // Automatic Periodic Backup (every 30 minutes) + Safety Backup on Window Unload
+  useEffect(() => {
+    if (!ready) return;
+    const interval = setInterval(() => {
+      createLocalAutoBackup('periodic').then(() => reloadAllFromDB());
+    }, 30 * 60 * 1000);
+    const onBeforeUnload = () => {
+      createLocalAutoBackup('on_close');
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('beforeunload', onBeforeUnload);
+    };
+  }, [ready, reloadAllFromDB]);
 
   useEffect(() => {
     if (apiKey) localStorage.setItem('fp_gemini_api_key', apiKey);
@@ -330,92 +392,137 @@ export function AppProvider({ children }) {
   // ---------- Enterprise CRUD Operations ----------
   const createInvoice = useCallback(
     async (payload) => {
-      const docMeta = DOC_TYPES[payload.type] || DOC_TYPES.tax_invoice;
-      const nowIso = new Date().toISOString();
-      const rawSubtotal = (payload.items || []).reduce(
-        (s, it) => s + Number(it.qty || 0) * Number(it.price || 0) - Number(it.discount || 0),
-        0
-      );
-      const netBeforeVat = Math.max(0, rawSubtotal - Number(payload.discountTotal || 0));
-      const vatRate = Number(payload.vatRate ?? company.defaultVatRate ?? 15);
-      const vatAmount = Number(((netBeforeVat * vatRate) / 100).toFixed(2));
-      const total = Number((netBeforeVat + vatAmount).toFixed(2));
-      const isCredit = payload.paymentMethod === 'credit';
-      const isDraftType = payload.type === 'quotation' || payload.type === 'purchase_order';
-      const isCreditNote = payload.type === 'credit_note';
-
-      let paidAmount = total;
-      let status = 'paid';
-      if (isDraftType) {
-        status = 'draft';
-        paidAmount = 0;
-      } else if (isCreditNote) {
-        status = 'paid';
-        paidAmount = total;
-      } else if (isCredit) {
-        const requestedPaid = Math.max(0, Math.min(total, Number(payload.paidAmount || 0)));
-        paidAmount = Number(requestedPaid.toFixed(2));
-        if (paidAmount >= total && total > 0) status = 'paid';
-        else if (paidAmount > 0) status = 'partial';
-        else status = 'credit';
-      } else {
-        paidAmount = total;
-        status = 'paid';
+      if (invoiceSubmitLockRef.current) {
+        return null;
       }
+      invoiceSubmitLockRef.current = true;
+      try {
+        const docMeta = DOC_TYPES[payload.type] || DOC_TYPES.tax_invoice;
+        const nowIso = new Date().toISOString();
+        const vatRate = Number(payload.vatRate ?? company.defaultVatRate ?? 15);
+        const calc = calculateInvoiceTotals({
+          items: payload.items || [],
+          discountTotal: payload.discountTotal || 0,
+          vatRate,
+          paymentMethod: payload.paymentMethod || 'cash',
+          paidAmount: payload.paidAmount || 0,
+          type: payload.type || 'tax_invoice',
+        });
 
-      const invoiceNumber =
-        payload.number && String(payload.number).trim()
-          ? String(payload.number).trim()
-          : getNextDocumentNumber(payload.type || 'tax_invoice');
+        const isCredit = payload.paymentMethod === 'credit';
+        const isDraftType = payload.type === 'quotation' || payload.type === 'purchase_order';
+        const isCreditNote = payload.type === 'credit_note';
 
-      const newInv = {
-        id: `inv-${Date.now()}`,
-        number: invoiceNumber,
-        type: payload.type || 'tax_invoice',
-        status,
-        branchId: payload.branchId || activeBranchId,
-        customerId: payload.customerId || 'c-walkin',
-        customerCode: payload.customerCode || '',
-        customerName: payload.customerName || (lang === 'ar' ? 'عميل نقدي' : 'Walk-in Customer'),
-        customerPhone: payload.customerPhone || '',
-        customerVat: payload.customerVat || '',
-        customerAddress: payload.customerAddress || '',
-        customerPostalCode: payload.customerPostalCode || '',
-        date: payload.date || nowIso,
-        dueDate: payload.dueDate || nowIso,
-        currency: payload.currency || company.defaultCurrency || 'SAR',
-        vatRate,
-        paymentMethod: payload.paymentMethod || 'cash',
-        discountTotal: Number(payload.discountTotal || 0),
-        subtotal: Number(netBeforeVat.toFixed(2)),
-        vatAmount,
-        total,
-        paidAmount,
-        createdBy: activeUser.name,
-        notes: payload.notes || '',
-        originalInvoiceId: payload.originalInvoiceId || '',
-        originalInvoiceNumber: payload.originalInvoiceNumber || '',
-        returnReason: payload.returnReason || '',
-        returnMode: payload.returnMode || '',
-        items: payload.items || [],
-        updatedAt: nowIso,
-      };
+        const invoiceNumber =
+          payload.number && String(payload.number).trim()
+            ? String(payload.number).trim()
+            : getNextDocumentNumber(payload.type || 'tax_invoice');
 
-      await db.invoices.put(newInv);
+        const newInv = {
+          id: `inv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          number: invoiceNumber,
+          type: payload.type || 'tax_invoice',
+          status: calc.status,
+          branchId: payload.branchId || activeBranchId,
+          customerId: payload.customerId || 'c-walkin',
+          customerCode: payload.customerCode || '',
+          customerName: payload.customerName || (lang === 'ar' ? 'عميل نقدي' : 'Walk-in Customer'),
+          customerPhone: payload.customerPhone || '',
+          customerVat: payload.customerVat || '',
+          customerAddress: payload.customerAddress || '',
+          customerPostalCode: payload.customerPostalCode || '',
+          date: payload.date || nowIso,
+          dueDate: payload.dueDate || nowIso,
+          currency: payload.currency || company.defaultCurrency || 'SAR',
+          vatRate: calc.vatRate,
+          paymentMethod: payload.paymentMethod || 'cash',
+          discountTotal: calc.discountTotal,
+          subtotal: calc.subtotal,
+          vatAmount: calc.vatAmount,
+          total: calc.total,
+          paidAmount: calc.paidAmount,
+          createdBy: activeUser.name,
+          notes: payload.notes || '',
+          originalInvoiceId: payload.originalInvoiceId || '',
+          originalInvoiceNumber: payload.originalInvoiceNumber || '',
+          returnReason: payload.returnReason || '',
+          returnMode: payload.returnMode || '',
+          items: calc.items,
+          updatedAt: nowIso,
+        };
 
-      // Deduct branch stock for sales invoices (or return stock for credit_note)
-      if (newInv.type === 'tax_invoice' || newInv.type === 'simplified_invoice' || newInv.type === 'credit_note') {
-        const multiplier = newInv.type === 'credit_note' ? 1 : -1;
-        for (const item of newInv.items) {
+        await db.invoices.put(newInv);
+
+        // Deduct branch stock for sales invoices (or return stock for credit_note)
+        if (newInv.type === 'tax_invoice' || newInv.type === 'simplified_invoice' || newInv.type === 'credit_note') {
+          const multiplier = newInv.type === 'credit_note' ? 1 : -1;
+          for (const item of newInv.items) {
+            let prod = item.productId ? await db.products.get(item.productId) : null;
+            if (!prod && item.nameAr) {
+              const allProds = await db.products.toArray();
+              prod = allProds.find((p) => p.nameAr === item.nameAr || (item.nameEn && p.nameEn === item.nameEn)) || null;
+            }
+            if (prod && prod.stockByBranch) {
+              const curQty = Number(prod.stockByBranch[newInv.branchId] || 0);
+              if (curQty < 900) {
+                prod.stockByBranch[newInv.branchId] = Math.max(0, Number((curQty + multiplier * Number(item.qty || 0)).toFixed(4)));
+                prod.updatedAt = nowIso;
+                await db.products.put(prod);
+              }
+            }
+          }
+        }
+
+        // Update customer receivable balance for unpaid/credit/partial sales invoices
+        const unpaidDelta = calc.remaining;
+        if (isCredit && !isDraftType && !isCreditNote && unpaidDelta > 0 && newInv.customerId && newInv.customerId !== 'c-walkin') {
+          const cust = await db.customers.get(newInv.customerId);
+          if (cust) {
+            cust.balance = Number(((cust.balance || 0) + unpaidDelta).toFixed(2));
+            cust.updatedAt = nowIso;
+            await db.customers.put(cust);
+          }
+        }
+
+        await enqueueSyncOperation('CREATE_INVOICE', newInv.id, newInv.number);
+        await logAudit('CREATE_DOCUMENT', newInv.number, `${docMeta.ar} بمبلغ ${calc.total.toFixed(2)} ${newInv.currency}`);
+        await reloadAllFromDB();
+        if (syncSettings.autoSync && navigator.onLine) runSyncNow(true);
+        setSelectedPrintInvoiceId(newInv.id);
+        return newInv;
+      } finally {
+        setTimeout(() => {
+          invoiceSubmitLockRef.current = false;
+        }, 350);
+      }
+    },
+    [getNextDocumentNumber, company, activeBranchId, activeUser.name, lang, logAudit, reloadAllFromDB, syncSettings.autoSync, runSyncNow]
+  );
+
+  // Safe Invoice Delete: Pre-delete safety backup + Stock reversal + Customer balance reversal + Audit Log
+  const deleteInvoice = useCallback(
+    async (invoiceId, reason = '') => {
+      const inv = await db.invoices.get(invoiceId);
+      if (!inv) return false;
+      const nowIso = new Date().toISOString();
+
+      // 1. Automatic safety backup before destructive delete
+      await createLocalAutoBackup('pre_delete_invoice');
+
+      // 2. Reverse branch stock accurately
+      if (inv.type === 'tax_invoice' || inv.type === 'simplified_invoice' || inv.type === 'credit_note') {
+        // Sales invoice deducted stock (-1), so deleting restores (+1). Credit note added stock (+1), so deleting deducts (-1).
+        const reverseMultiplier = inv.type === 'credit_note' ? -1 : 1;
+        for (const item of inv.items || []) {
           let prod = item.productId ? await db.products.get(item.productId) : null;
           if (!prod && item.nameAr) {
             const allProds = await db.products.toArray();
             prod = allProds.find((p) => p.nameAr === item.nameAr || (item.nameEn && p.nameEn === item.nameEn)) || null;
           }
           if (prod && prod.stockByBranch) {
-            const curQty = Number(prod.stockByBranch[newInv.branchId] || 0);
+            const curQty = Number(prod.stockByBranch[inv.branchId] || 0);
             if (curQty < 900) {
-              prod.stockByBranch[newInv.branchId] = Math.max(0, curQty + multiplier * Number(item.qty || 0));
+              prod.stockByBranch[inv.branchId] = Math.max(0, Number((curQty + reverseMultiplier * Number(item.qty || 0)).toFixed(4)));
               prod.updatedAt = nowIso;
               await db.products.put(prod);
             }
@@ -423,24 +530,56 @@ export function AppProvider({ children }) {
         }
       }
 
-      // Update customer receivable balance for unpaid/credit/partial sales invoices
-      const unpaidDelta = Math.max(0, Number((total - paidAmount).toFixed(2)));
-      if (isCredit && !isDraftType && !isCreditNote && unpaidDelta > 0 && newInv.customerId && newInv.customerId !== 'c-walkin') {
-        const cust = await db.customers.get(newInv.customerId);
-        if (cust) {
-          cust.balance = Number(((cust.balance || 0) + unpaidDelta).toFixed(2));
-          cust.updatedAt = nowIso;
-          await db.customers.put(cust);
+      // 3. Reverse customer receivable balance if sales invoice had unpaid balance
+      const isDraftType = inv.type === 'quotation' || inv.type === 'purchase_order';
+      const isCreditNote = inv.type === 'credit_note';
+      if (!isDraftType && !isCreditNote && inv.customerId && inv.customerId !== 'c-walkin') {
+        const unpaidDelta = Math.max(0, Number((Number(inv.total || 0) - Number(inv.returnedAmount || 0) - Number(inv.paidAmount || 0)).toFixed(2)));
+        if (unpaidDelta > 0) {
+          const cust = await db.customers.get(inv.customerId);
+          if (cust) {
+            cust.balance = Math.max(0, Number(((cust.balance || 0) - unpaidDelta).toFixed(2)));
+            cust.updatedAt = nowIso;
+            await db.customers.put(cust);
+          }
         }
       }
 
-      await logAudit('CREATE_DOCUMENT', newInv.number, `${docMeta.ar} بمبلغ ${total.toFixed(2)} ${newInv.currency}`);
+      // 4. If deleting a credit_note, update original invoice's returnedAmount
+      if (isCreditNote && inv.originalInvoiceId) {
+        const orig = await db.invoices.get(inv.originalInvoiceId);
+        if (orig) {
+          const nextReturned = Math.max(0, Number(((orig.returnedAmount || 0) - Number(inv.total || 0)).toFixed(2)));
+          await db.invoices.update(orig.id, {
+            returnedAmount: nextReturned,
+            status: nextReturned <= 0.01 ? (Number(orig.paidAmount || 0) >= Number(orig.total || 0) ? 'paid' : 'credit') : 'partially_returned',
+            updatedAt: nowIso,
+          });
+        }
+      }
+
+      await db.invoices.delete(inv.id);
+      if (selectedPrintInvoiceId === inv.id) {
+        setSelectedPrintInvoiceId(null);
+      }
+
+      await enqueueSyncOperation('DELETE_INVOICE', inv.id, inv.number);
+      await logAudit(
+        'DELETE_INVOICE',
+        inv.number,
+        `حذف الفاتورة (${inv.customerName || 'عميل نقدي'}) بمبلغ ${Number(inv.total || 0).toFixed(2)} ${inv.currency}${reason ? ` — السبب: ${reason}` : ''}`
+      );
       await reloadAllFromDB();
       if (syncSettings.autoSync && navigator.onLine) runSyncNow(true);
-      setSelectedPrintInvoiceId(newInv.id);
-      return newInv;
+      showToast(
+        lang === 'ar'
+          ? `تم حذف الفاتورة ${inv.number} وتحديث المخزون وحساب العميل بأمان`
+          : `Invoice ${inv.number} deleted & inventory/balance updated`,
+        'info'
+      );
+      return true;
     },
-    [getNextDocumentNumber, company, activeBranchId, activeUser.name, lang, logAudit, reloadAllFromDB, syncSettings.autoSync, runSyncNow]
+    [selectedPrintInvoiceId, logAudit, reloadAllFromDB, syncSettings.autoSync, runSyncNow, showToast, lang]
   );
 
   // Helper: inspect prior returns linked to a specific original sales invoice
@@ -624,10 +763,13 @@ export function AppProvider({ children }) {
   const saveProduct = useCallback(
     async (prod) => {
       const nowIso = new Date().toISOString();
+      const existing = prod.id ? await db.products.get(prod.id) : null;
       const item = {
         ...prod,
         id: prod.id || `p-${Date.now()}`,
         price: Number(prod.price || 0),
+        priceIncludesTax: Boolean(prod.priceIncludesTax),
+        priceInclusive: prod.priceInclusive !== undefined && prod.priceInclusive !== '' ? Number(prod.priceInclusive) : Number(prod.price || 0),
         cost: Number(prod.cost || 0),
         wholesalePrice: prod.wholesalePrice !== undefined && prod.wholesalePrice !== '' ? Number(prod.wholesalePrice) : 0,
         unit: prod.unit || 'حبة',
@@ -639,7 +781,16 @@ export function AppProvider({ children }) {
         updatedAt: nowIso,
       };
       await db.products.put(item);
-      await logAudit('SAVE_PRODUCT', item.sku || item.id, `حفظ المنتج: ${item.nameAr}`);
+      await enqueueSyncOperation('SAVE_PRODUCT', item.id, item.nameAr);
+      if (existing && (existing.price !== item.price || existing.priceInclusive !== item.priceInclusive)) {
+        await logAudit(
+          'UPDATE_PRICE',
+          item.sku || item.id,
+          `تعديل سعر ${item.nameAr}: من ${Number(existing.priceInclusive || existing.price).toFixed(2)} إلى ${Number(item.priceIncludesTax ? item.priceInclusive : item.price).toFixed(2)}`
+        );
+      } else {
+        await logAudit('SAVE_PRODUCT', item.sku || item.id, `حفظ المنتج: ${item.nameAr}`);
+      }
       await reloadAllFromDB();
       showToast(lang === 'ar' ? 'تم حفظ بطاقة الصنف بنجاح' : 'Product card saved');
       return item;
@@ -777,11 +928,116 @@ export function AppProvider({ children }) {
 
   const saveUser = useCallback(
     async (usr) => {
-      const item = { ...usr, id: usr.id || `u-${Date.now()}`, active: usr.active !== false };
+      const nowIso = new Date().toISOString();
+      const existing = usr.id ? await db.users.get(usr.id) : null;
+      let passwordHash = usr.passwordHash || existing?.passwordHash || '';
+      if (usr.newPassword && String(usr.newPassword).trim()) {
+        passwordHash = await hashPassword(usr.newPassword, ACTIVE_TENANT_ID);
+      } else if (!passwordHash) {
+        passwordHash = await hashPassword(usr.pin || '1234', ACTIVE_TENANT_ID);
+      }
+      const { newPassword: _drop, pin: _dropPin, ...cleanUser } = usr;
+      const item = {
+        ...cleanUser,
+        id: usr.id || `u-${Date.now()}`,
+        passwordHash,
+        active: usr.active !== false,
+        updatedAt: nowIso,
+      };
       await db.users.put(item);
+      await enqueueSyncOperation('SAVE_USER', item.id, item.name);
       await logAudit('SAVE_USER', item.id, `${item.name} (${item.role})`);
       await reloadAllFromDB();
-      showToast(lang === 'ar' ? 'تم حفظ حساب الموظف وصلاحياته' : 'Staff account saved');
+      showToast(lang === 'ar' ? 'تم حفظ حساب الموظف وصلاحياته بأمان' : 'Staff account saved');
+    },
+    [logAudit, reloadAllFromDB, showToast, lang]
+  );
+
+  const changeUserPassword = useCallback(
+    async (userId, newPassword) => {
+      const target = await db.users.get(userId);
+      if (!target) return false;
+      const passwordHash = await hashPassword(newPassword, ACTIVE_TENANT_ID);
+      await db.users.update(userId, { passwordHash, updatedAt: new Date().toISOString() });
+      if (userId === 'u-admin') {
+        const nextSec = { ...securityConfig, setupCompleted: true };
+        setSecurityConfig(nextSec);
+        await db.kvStore.put({ key: 'security', value: nextSec, updatedAt: new Date().toISOString() });
+      }
+      await logAudit('CHANGE_PASSWORD', target.id, `تغيير كلمة مرور المستخدم: ${target.name}`);
+      await reloadAllFromDB();
+      showToast(lang === 'ar' ? `تم تحديث كلمة مرور (${target.name}) بنجاح` : `Password updated for ${target.name}`);
+      return true;
+    },
+    [securityConfig, logAudit, reloadAllFromDB, showToast, lang]
+  );
+
+  const loginWithPassword = useCallback(
+    async (userId, inputPassword) => {
+      const target = users.find((u) => u.id === userId) || (await db.users.get(userId));
+      if (!target || target.active === false) return false;
+      const userOk = await verifyPassword(inputPassword, target.passwordHash, target.pin, ACTIVE_TENANT_ID);
+      let clientMasterOk = false;
+      if (!userOk && target.role === 'admin' && securityConfig?.clientMasterPasswordHash) {
+        clientMasterOk = await verifyPassword(inputPassword, securityConfig.clientMasterPasswordHash, '', ACTIVE_TENANT_ID);
+      }
+      if (!userOk && !clientMasterOk) return false;
+
+      setActiveUserId(target.id);
+      if (target.branchId) setActiveBranchId(target.branchId);
+      setIsAuthenticated(true);
+      try {
+        sessionStorage.setItem(SESSION_AUTH_KEY, target.id);
+      } catch {}
+      await db.auditLogs.add({
+        timestamp: new Date().toISOString(),
+        userId: target.id,
+        userName: target.name,
+        role: target.role,
+        action: 'USER_LOGIN',
+        entity: target.id,
+        details: `تسجيل دخول آمن (${target.name})`,
+      });
+      await reloadAllFromDB();
+      return true;
+    },
+    [users, securityConfig, SESSION_AUTH_KEY, reloadAllFromDB]
+  );
+
+  const lockScreen = useCallback(async () => {
+    setIsAuthenticated(false);
+    try {
+      sessionStorage.removeItem(SESSION_AUTH_KEY);
+    } catch {}
+    await logAudit('LOCK_SCREEN', activeUser.id, 'قفل الشاشة السريع');
+    await reloadAllFromDB();
+  }, [SESSION_AUTH_KEY, logAudit, activeUser.id, reloadAllFromDB]);
+
+  const updateSecurityConfig = useCallback(
+    async (patch) => {
+      const merged = { ...securityConfig, ...patch, tenantId: ACTIVE_TENANT_ID };
+      setSecurityConfig(merged);
+      if (patch.requireLoginOnStart === false) {
+        setIsAuthenticated(true);
+      }
+      await db.kvStore.put({ key: 'security', value: merged, updatedAt: new Date().toISOString() });
+      await logAudit('UPDATE_SECURITY', 'security', 'تحديث إعدادات الأمان أو الترخيص');
+      await reloadAllFromDB();
+    },
+    [securityConfig, logAudit, reloadAllFromDB]
+  );
+
+  const triggerManualBackup = useCallback(
+    async ({ encrypted = false, password = '' } = {}) => {
+      const res = await downloadBackupNow({ encrypted, password });
+      await logAudit('BACKUP_EXPORT', res.filename, `تصدير نسخة احتياطية (${res.counts.invoices} فاتورة، ${res.counts.products} صنف)`);
+      await reloadAllFromDB();
+      showToast(
+        lang === 'ar'
+          ? `تم حفظ النسخة الاحتياطية بنجاح: ${res.filename}`
+          : `Backup saved: ${res.filename}`
+      );
+      return res;
     },
     [logAudit, reloadAllFromDB, showToast, lang]
   );
@@ -827,11 +1083,12 @@ export function AppProvider({ children }) {
 
   const resetCleanWorkspace = useCallback(
     async (resetCompany = false) => {
+      await createLocalAutoBackup('pre_clear_workspace');
       await clearAllBusinessData(resetCompany);
       setSelectedPrintInvoiceId(null);
       await reloadAllFromDB();
       showToast(
-        lang === 'ar' ? 'تم تفريغ جميع البيانات للبدء بنسخة نظيفة 100%' : 'All business data cleared to clean slate',
+        lang === 'ar' ? 'تم أخذ نسخة أمان وتفريغ البيانات للبدء بنسخة نظيفة 100%' : 'Safety backup saved & workspace cleared',
         'info'
       );
     },
@@ -957,8 +1214,17 @@ export function AppProvider({ children }) {
     setHardwarePrinter,
     isOnline,
     syncStatus,
+    pendingSyncCount,
+    autoBackups,
     runSyncNow,
     reloadAllFromDB,
+    securityConfig,
+    updateSecurityConfig,
+    isAuthenticated,
+    loginWithPassword,
+    lockScreen,
+    changeUserPassword,
+    triggerManualBackup,
     toast,
     showToast,
     canInstall: Boolean(installPrompt) && !isInstalled,
@@ -968,6 +1234,7 @@ export function AppProvider({ children }) {
     getNextDocumentNumber,
     getNextPartyCode,
     createInvoice,
+    deleteInvoice,
     getInvoiceReturnSummary,
     createSalesReturn,
     returnModalInvoiceId,
